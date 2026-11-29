@@ -62,6 +62,8 @@ Priority = 0.4*Frequency + 0.3*Negative Ratio + 0.3*Negative Severity
 
 The score is clipped to 0–1. Because classification is multi-label, issue counts may sum to more than the total number of reviews. Priority is an explainable project heuristic, not an objective measure of defect severity.
 
+Priority scoring version `2.0-smoothed-ratio-severity` keeps the same weights but smooths both the issue-local negative-review ratio and VADER negative severity towards the analyzed sample baselines with prior strength m=20. The change addresses a measured Cyberpunk Recent result in which UI/Usability had only 12 reviews but ranked first at 0.3121, above 704 Bugs/Crashes reviews at 0.1685. On the preserved 9,956-review snapshot, ratio-only smoothing at m=20 left UI above Bugs (0.2285 versus 0.1663), while smoothing both components produced 0.1374 versus 0.1655. The selected strength was the smallest tested value among 5, 10, 20, 30, 50, and 100 that corrected this real ordering; the 704-review score moved by only 0.0030. A separate 9-versus-717 case is synthetic regression data, not an observed result. Full measured conditions and limitations are recorded in `docs/PRIORITY_SMOOTHING_EXPERIMENT.md`.
+
 ## 4. Experimental Results
 
 Cyberpunk 2077 (App ID `1091500`) was analyzed with `k=5` using the current integrated algorithm. Recent contained 9,418 Positive and 538 Negative Steam labels after cleaning; Balanced contained 4,979 Positive and 4,984 Negative. VADER labeled Recent as 62.82% Positive, 26.38% Neutral, and 10.81% Negative, compared with 49.68%, 22.46%, and 27.85% for Balanced.

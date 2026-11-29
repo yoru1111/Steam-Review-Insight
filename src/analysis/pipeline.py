@@ -30,7 +30,7 @@ def analyze_reviews(df: pd.DataFrame, config: AnalysisConfig | None = None,
     clusters = summarize_clusters(working, vectors, vectorizer, model, config.clustering)
     annotate_cluster_types(clusters, working)
     priorities = calculate_priorities(working, config.priority_weights, config.clustering.representative_reviews,
-                                      config.min_priority_reviews)
+                                      config.min_priority_reviews, config.priority_prior_strength)
     positive_aspects = summarize_positive_aspects(working, config.clustering.representative_reviews,
                                                   config.min_priority_reviews)
 

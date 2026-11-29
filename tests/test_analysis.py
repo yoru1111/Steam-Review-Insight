@@ -382,9 +382,14 @@ def test_priorities_range_and_order(reviews_df):
     priorities = calculate_priorities(add_issue_types(frame))
     scores = [p["priority_score"] for p in priorities]
     assert all(0 <= score <= 1 for score in scores)
-    keys = [(p["sufficient_evidence"], p["priority_score"]) for p in priorities]
-    assert keys == sorted(keys, reverse=True)
+    ranked_scores = [p["priority_score"] for p in priorities if p["priority_rank"] is not None]
+    assert ranked_scores == sorted(ranked_scores, reverse=True)
     assert all("score_basis" in item for item in priorities)
+    assert all("ranking_reason" in item for item in priorities)
+    assert all(item["scoring_version"] == "2.0-smoothed-ratio-severity" for item in priorities)
+    assert all(item["priority_score"] == pytest.approx(sum(
+        item["score_basis"]["weighted_contributions"].values()
+    )) for item in priorities)
 
 
 def test_thin_evidence_issues_rank_after_well_supported_ones():
@@ -400,8 +405,130 @@ def test_thin_evidence_issues_rank_after_well_supported_ones():
     thin, solid = by_type["Bugs / Crashes"], by_type["Performance / Optimization"]
     assert thin["review_count"] == 1 and not thin["sufficient_evidence"]
     assert solid["review_count"] == 3 and solid["sufficient_evidence"]
-    assert thin["priority_score"] > solid["priority_score"]
+    assert thin["legacy_priority_score"] > solid["legacy_priority_score"]
     assert priorities.index(solid) < priorities.index(thin)
+
+
+def _priority_input(rows):
+    return pd.DataFrame([
+        {"review_id": index, "review_text": f"review {index}", "voted_up": voted,
+         "sentiment_score": sentiment, "issue_types": issues}
+        for index, (voted, sentiment, issues) in enumerate(rows, start=1)
+    ])
+
+
+def test_priority_evidence_boundary_keeps_two_unranked_and_three_ranked():
+    frame = _priority_input(
+        [(False, -0.8, ["UI / Usability"])] * 2
+        + [(True, -0.2, ["Bugs / Crashes"])] * 3
+    )
+    by_type = {item["issue_type"]: item for item in calculate_priorities(frame, min_reviews=3)}
+
+    assert by_type["UI / Usability"]["sufficient_evidence"] is False
+    assert by_type["Bugs / Crashes"]["sufficient_evidence"] is True
+    assert by_type["Bugs / Crashes"]["priority_rank"] == 1
+    assert by_type["UI / Usability"]["priority_rank"] is None
+    assert by_type["UI / Usability"]["legacy_rank"] is None
+
+
+def test_smoothed_priority_corrects_synthetic_nine_vs_717_inversion():
+    frame = _priority_input(
+        [(False, -0.9, ["UI / Usability"])] * 9
+        + [(False, -0.2, ["Bugs / Crashes"])] * 250
+        + [(True, -0.2, ["Bugs / Crashes"])] * 467
+        + [(True, 0.2, [])] * 274
+    )
+    priorities = calculate_priorities(frame)
+    by_type = {item["issue_type"]: item for item in priorities}
+
+    assert by_type["UI / Usability"]["legacy_priority_score"] > by_type["Bugs / Crashes"]["legacy_priority_score"]
+    assert by_type["Bugs / Crashes"]["priority_score"] > by_type["UI / Usability"]["priority_score"]
+    assert by_type["Bugs / Crashes"]["priority_rank"] < by_type["UI / Usability"]["priority_rank"]
+
+
+def test_small_all_negative_issue_keeps_raw_values_and_smooths_both_components():
+    frame = _priority_input(
+        [(False, -1.0, ["UI / Usability"])] * 3
+        + [(True, 0.2, [])] * 97
+    )
+    item = calculate_priorities(frame)[0]
+    basis = item["score_basis"]
+
+    assert item["negative_ratio"] == 1.0
+    assert item["negative_sentiment_severity"] == 1.0
+    assert basis["negative_review_ratio"] == item["negative_ratio"]
+    assert basis["negative_sentiment_severity"] == item["negative_sentiment_severity"]
+    assert basis["adjusted_negative_review_ratio"] < item["negative_ratio"]
+    assert basis["adjusted_negative_sentiment_severity"] < item["negative_sentiment_severity"]
+    assert basis["baseline_negative_review_ratio"] == pytest.approx(0.03)
+
+
+def test_large_issue_adjustments_converge_to_raw_values():
+    frame = _priority_input(
+        [(False, -0.6, ["Bugs / Crashes"])] * 5000
+        + [(True, -0.2, ["Bugs / Crashes"])] * 5000
+        + [(True, 0.0, [])] * 1000
+    )
+    item = calculate_priorities(frame)[0]
+    basis = item["score_basis"]
+
+    assert basis["adjusted_negative_review_ratio"] == pytest.approx(item["negative_ratio"], abs=0.001)
+    assert basis["adjusted_negative_sentiment_severity"] == pytest.approx(item["negative_sentiment_severity"], abs=0.001)
+
+
+@pytest.mark.parametrize("voted", [True, False])
+def test_priority_baseline_handles_single_recommendation_class(voted):
+    frame = _priority_input([(voted, -0.4, ["Gameplay"])] * 5)
+    basis = calculate_priorities(frame)[0]["score_basis"]
+
+    assert basis["baseline_negative_review_ratio"] == (0.0 if voted else 1.0)
+    assert basis["adjusted_negative_review_ratio"] == (0.0 if voted else 1.0)
+
+
+def test_priorities_are_empty_without_issue_labels():
+    assert calculate_priorities(_priority_input([(True, 0.2, [])] * 5)) == []
+
+
+def test_multilabel_review_contributes_once_to_each_priority():
+    frame = _priority_input([
+        (False, -0.5, ["Bugs / Crashes", "Performance / Optimization"]),
+        (True, 0.1, ["Bugs / Crashes"]),
+    ])
+    by_type = {item["issue_type"]: item for item in calculate_priorities(frame, min_reviews=1)}
+
+    assert by_type["Bugs / Crashes"]["review_count"] == 2
+    assert by_type["Performance / Optimization"]["review_count"] == 1
+
+
+def test_priority_ties_use_review_count_then_issue_name():
+    frame = _priority_input([
+        (False, -0.5, ["Gameplay"]),
+        (False, -0.5, ["Bugs / Crashes"]),
+    ])
+    priorities = calculate_priorities(frame, min_reviews=1)
+
+    assert [item["issue_type"] for item in priorities] == ["Bugs / Crashes", "Gameplay"]
+    assert [item["priority_rank"] for item in priorities] == [1, 2]
+
+
+def test_ranking_reason_uses_score_comparison_and_explains_exclusions():
+    frame = _priority_input([
+        (False, -0.8, ["Gameplay"]), (False, -0.8, ["Gameplay"]), (False, -0.8, ["Gameplay"]),
+        (True, -0.2, ["Bugs / Crashes"]), (True, -0.2, ["Bugs / Crashes"]),
+        (False, -0.5, ["Other / Unclassified"]), (False, -0.5, ["Other / Unclassified"]),
+        (False, -0.5, ["Other / Unclassified"]),
+    ])
+    by_type = {item["issue_type"]: item for item in calculate_priorities(frame, min_reviews=3)}
+
+    ranked = by_type["Gameplay"]["ranking_reason"]
+    assert ranked["status"] == "ranked"
+    assert ranked["rank"] == by_type["Gameplay"]["priority_rank"]
+    assert ranked["weighted_contributions"] == by_type["Gameplay"]["score_basis"]["weighted_contributions"]
+    assert "not the rank by itself" in ranked["summary"]
+    assert by_type["Bugs / Crashes"]["ranking_reason"]["status"] == "excluded_insufficient_evidence"
+    assert by_type["Bugs / Crashes"]["priority_rank"] is None
+    assert by_type["Other / Unclassified"]["ranking_reason"]["status"] == "excluded_unclassified"
+    assert by_type["Other / Unclassified"]["priority_rank"] is None
 
 
 def test_new_issue_categories_flow_to_priorities_with_representative_reviews():
@@ -423,3 +550,10 @@ def test_new_issue_categories_flow_to_priorities_with_representative_reviews():
 def test_invalid_priority_weights():
     with pytest.raises(ValueError):
         PriorityWeights(0.5, 0.5, 0.5).validate()
+
+
+def test_invalid_priority_prior_strength():
+    with pytest.raises(ValueError, match="priority_prior_strength"):
+        AnalysisConfig(priority_prior_strength=0)
+    with pytest.raises(ValueError, match="prior_strength"):
+        calculate_priorities(_priority_input([(False, -0.5, ["Gameplay"])]), prior_strength=0)

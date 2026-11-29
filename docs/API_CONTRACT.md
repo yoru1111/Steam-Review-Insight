@@ -28,6 +28,94 @@
 (기본 3) 미만인 이슈는 `sufficient_evidence: false`이며, 점수와 관계없이 근거가 충분한 이슈 뒤에 정렬됩니다.
 UI는 이 이슈를 순위에서 빼고 '근거 리뷰 부족'으로 따로 보여줍니다.
 
+### Priority score version 2
+
+`priority_score` uses scoring version `2.0-smoothed-ratio-severity`. Frequency and the existing
+weights remain unchanged. The issue-local negative-review ratio and negative-sentiment severity are
+smoothed towards the corresponding statistics of the analyzed sample:
+
+```text
+adjusted_value = (issue_review_count * raw_value + prior_strength * sample_baseline)
+                 / (issue_review_count + prior_strength)
+priority_score = 0.4 * frequency
+               + 0.3 * adjusted_negative_review_ratio
+               + 0.3 * adjusted_negative_sentiment_severity
+```
+
+The default `prior_strength` is 20. `negative_ratio` and `negative_sentiment_severity` remain raw
+observed statistics for backward compatibility. `legacy_priority_score` contains the former unsmoothed
+score. `legacy_rank` and `priority_rank` make before/after ordering explicit. Both ranks apply the same
+policy: only sufficient-evidence, classified issues receive a rank, then score descending, review
+count descending, and `issue_type` ascending. Thin-evidence and `Other / Unclassified` items remain
+in the response with both rank fields set to `null`. This matches the existing UI policy that treats
+unclassified complaints as reference evidence rather than an actionable ranked issue.
+
+For semantic backward compatibility, `score_basis.negative_review_ratio` and
+`score_basis.negative_sentiment_severity` retain their version-1 raw meanings. Their `raw_*` aliases
+contain the same values. The values actually used by `priority_score` are explicitly named
+`adjusted_negative_review_ratio` and `adjusted_negative_sentiment_severity`. The object also provides
+sample baselines, `negative_review_count`, `prior_strength`, weights, and exact
+`weighted_contributions`.
+
+Each priority also includes `ranking_reason`. Its `status` is `ranked`,
+`excluded_insufficient_evidence`, or `excluded_unclassified`. A ranked reason contains its assigned
+rank, actual adjusted score, exact weighted contributions, largest contribution, and score differences
+to adjacent ranked issues. The largest contribution explains score composition only; it is not by
+itself a claim about why the issue outranked every other issue. Excluded items contain a human-readable
+exclusion explanation and a null rank.
+
+```json
+{
+  "issue_type": "Bugs / Crashes",
+  "negative_ratio": 0.35,
+  "negative_sentiment_severity": 0.20,
+  "legacy_priority_score": 0.4514,
+  "priority_score": 0.4494,
+  "legacy_rank": 2,
+  "priority_rank": 1,
+  "scoring_version": "2.0-smoothed-ratio-severity",
+  "sufficient_evidence": true,
+  "score_basis": {
+    "frequency_score": 0.717,
+    "negative_review_ratio": 0.3487,
+    "negative_sentiment_severity": 0.20,
+    "raw_negative_review_ratio": 0.3487,
+    "raw_negative_sentiment_severity": 0.20,
+    "adjusted_negative_review_ratio": 0.3446,
+    "adjusted_negative_sentiment_severity": 0.1973,
+    "baseline_negative_review_ratio": 0.20,
+    "baseline_negative_sentiment_severity": 0.10,
+    "negative_review_count": 250,
+    "prior_strength": 20.0,
+    "weighted_contributions": {
+      "frequency": 0.2868,
+      "negative_ratio": 0.1034,
+      "negative_severity": 0.0592
+    },
+    "weights": {"frequency": 0.4, "negative_ratio": 0.3, "negative_severity": 0.3}
+  },
+  "ranking_reason": {
+    "status": "ranked",
+    "rank": 1,
+    "score": 0.4494,
+    "leading_contribution": {"component": "frequency", "value": 0.2868},
+    "weighted_contributions": {
+      "frequency": 0.2868,
+      "negative_ratio": 0.1034,
+      "negative_severity": 0.0592
+    },
+    "ordering": ["adjusted_score_desc", "review_count_desc", "issue_type_asc"],
+    "previous_ranked": null,
+    "next_ranked": {"issue_type": "UI / Usability", "score_margin": 0.2068},
+    "summary": "Ranked #1 by adjusted priority score ..."
+  }
+}
+```
+
+The baselines always describe the analyzed sample. In particular, a baseline near 0.5 from
+`sample_mode=balanced` is an intentional sampling condition and is not the Steam population's
+negative-review ratio.
+
 ### Official cluster representative label
 
 `label_kind` and `dominant_issue_type` are the authoritative fields for displaying a cluster's
