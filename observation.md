@@ -9,7 +9,7 @@ The current system follows this pipeline:
 1. The data pipeline requests public English reviews from Steam and stores paginated raw responses in a local cache.
 2. Preprocessing validates identifiers and labels, removes duplicates, cleans text, masks common personal identifiers, and publishes a standardized `pandas` DataFrame.
 3. The analysis backend applies TF-IDF, K-means clustering, VADER sentiment analysis, context-aware issue rules, and an issue-priority formula.
-4. FastAPI exposes game search and synchronous analysis endpoints. It returns JSON containing summary statistics, sentiment counts, clusters, priority items, representative reviews, sampling metadata, and warnings.
+4. FastAPI exposes game search plus backward-compatible synchronous analysis and asynchronous analysis Job endpoints. Completed analysis JSON contains summary statistics, sentiment counts, clusters, priority items, representative reviews, sampling metadata, and warnings.
 5. A separate team UI branch consumes the API. The UI was implemented by another team member; the present integration branch contains the collection, preprocessing, analysis, and API connection rather than claiming sole ownership of the whole application.
 
 The collection/preprocessing contribution and analysis-backend contribution were combined in merge commit `5b55ba5`. Balanced collection was added in `589d83a`, and two context-aware issue-detection improvements were added in `c5d9cce` and `ce27bf4`.
@@ -62,6 +62,8 @@ Priority = 0.4*Frequency + 0.3*Negative Ratio + 0.3*Negative Severity
 
 The score is clipped to 0–1. Because classification is multi-label, issue counts may sum to more than the total number of reviews. Priority is an explainable project heuristic, not an objective measure of defect severity.
 
+Priority scoring version `2.0-smoothed-ratio-severity` keeps the same weights but smooths both the issue-local negative-review ratio and VADER negative severity towards the analyzed sample baselines with prior strength m=20. The change addresses a measured Cyberpunk Recent result in which UI/Usability had only 12 reviews but ranked first at 0.3121, above 704 Bugs/Crashes reviews at 0.1685. On the preserved 9,956-review snapshot, ratio-only smoothing at m=20 left UI above Bugs (0.2285 versus 0.1663), while smoothing both components produced 0.1374 versus 0.1655. The selected strength was the smallest tested value among 5, 10, 20, 30, 50, and 100 that corrected this real ordering; the 704-review score moved by only 0.0030. A separate 9-versus-717 case is synthetic regression data, not an observed result. Full measured conditions and limitations are recorded in `docs/PRIORITY_SMOOTHING_EXPERIMENT.md`.
+
 ## 4. Experimental Results
 
 Cyberpunk 2077 (App ID `1091500`) was analyzed with `k=5` using the current integrated algorithm. Recent contained 9,418 Positive and 538 Negative Steam labels after cleaning; Balanced contained 4,979 Positive and 4,984 Negative. VADER labeled Recent as 62.82% Positive, 26.38% Neutral, and 10.81% Negative, compared with 49.68%, 22.46%, and 27.85% for Balanced.
@@ -98,7 +100,9 @@ Thus Micro-F1 changed from 0.3226 to 0.4638 and then to 0.8046. The first pass m
 
 ### Latest Classifier Re-evaluation (2026-11-17)
 
-The current classifier was re-evaluated on the same 70 eligible human-labeled Cyberpunk 2077 reviews using the original label-normalization protocol. The previous `ce27bf4` classifier produced TP=35, FP=8, and FN=9 (Precision 0.8140, Recall 0.7955, Micro-F1 0.8046), while the current HEAD produced TP=35, FP=9, and FN=9 (Precision 0.7955, Recall 0.7955, Micro-F1 0.7955). Micro-F1 therefore changed by -0.0091, while exact set match remained 0.8286 for both versions. Only one of the 70 predictions changed: the phrase “Calling it dlc is unfair tho” combined the complaint signal `unfair` with the `dlc` keyword and added a Monetization false positive. To preserve comparability, Monetization and Game Balance were not given additional Korean Gold-label mappings. This remains a development-Gold result from data inspected during rule improvement, not an independent held-out evaluation.
+The current classifier was re-evaluated on the same 70 eligible human-labeled Cyberpunk 2077 reviews using the original label-normalization protocol. The previous `ce27bf4` classifier produced TP=35, FP=8, and FN=9 (Precision 0.8140, Recall 0.7955, Micro-F1 0.8046), while the 2026-11-17 re-evaluation produced TP=35, FP=9, and FN=9 (Precision 0.7955, Recall 0.7955, Micro-F1 0.7955). TP and FN were unchanged; the decrease came solely from one additional false-positive label. In the multi-label evaluation, “Calling it dlc is unfair tho” combined the complaint signal `unfair` with the `dlc` keyword and added an incorrect Monetization label. Micro-F1 therefore changed by -0.0091, while exact set match remained 0.8286 for both versions.
+
+Both measurements use the same 70-row development Gold subset. The reported score is the issue classifier's multi-label Micro-F1, not an F1 score for K-means clusters or their representative labels. The Git history contains no issue-classification rule change after the 2026-11-17 re-evaluation; later changes through `12b49b3` do not establish a new measurement. The 0.7955 value must therefore not be presented as a newly measured score for the current HEAD without rerunning the original external evaluation artifacts. To preserve comparability, Monetization and Game Balance were not given additional Korean Gold-label mappings. This remains a development-Gold result from data inspected during rule improvement, not an independent held-out evaluation.
 
 ## 6. Limitations
 

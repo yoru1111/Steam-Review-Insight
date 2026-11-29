@@ -46,9 +46,13 @@ class AnalysisConfig:
     priority_weights: PriorityWeights = field(default_factory=PriorityWeights)
     # Issues raised by fewer reviews than this are flagged as thin evidence and ranked after the rest.
     min_priority_reviews: int = 3
+    # Empirical-Bayes prior strength for issue-local negative ratio and severity.
+    priority_prior_strength: float = 20.0
 
     def __post_init__(self) -> None:
         self.priority_weights.validate()
+        if self.priority_prior_strength <= 0:
+            raise ValueError("priority_prior_strength must be positive")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
