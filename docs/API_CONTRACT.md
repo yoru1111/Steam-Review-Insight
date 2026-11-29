@@ -28,6 +28,21 @@
 (기본 3) 미만인 이슈는 `sufficient_evidence: false`이며, 점수와 관계없이 근거가 충분한 이슈 뒤에 정렬됩니다.
 UI는 이 이슈를 순위에서 빼고 '근거 리뷰 부족'으로 따로 보여줍니다.
 
+### Official cluster representative label
+
+`label_kind` and `dominant_issue_type` are the authoritative fields for displaying a cluster's
+representative label. `representative_label` is the backend-resolved display value derived from those
+two fields. It is `General / Non-complaint` for `general`, `Mixed / No dominant issue` for `mixed`, and
+the value of `dominant_issue_type` for `issue` or `other`. `dominant_issue_type` is non-null only when
+complaint reviews outnumber non-complaint reviews and one issue has both a strict majority among
+complaint reviews and a unique lead over the next issue.
+
+The existing `issue_type` field is retained for backward compatibility. It is a legacy hint inferred
+only from cluster centroid keywords and may differ from the official representative label. New clients
+must not use `issue_type` as the cluster title when `label_kind` is present. The cluster representative
+label describes the cluster as a whole; `issue_review_counts`, `issue_review_ratios`, and review-level
+`issue_types` remain multi-label and must not be interpreted as alternate cluster titles.
+
 `positive_aspects`는 Steam 추천 여부나 VADER 감성 라벨이 아니라, 리뷰 문장에서 구체적인 대상과
 긍정 표현이 함께 발견된 결과를 다중 라벨로 집계한 배열입니다. 일반적인 칭찬만 있는 리뷰에는 요소를
 추정하지 않습니다. `review_ratio`의 분모는 분석한 전체 리뷰 수입니다. 한 리뷰가 여러 긍정 요소에

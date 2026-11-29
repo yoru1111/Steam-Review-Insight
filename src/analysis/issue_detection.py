@@ -293,11 +293,12 @@ def add_issue_types(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def annotate_cluster_types(clusters: list[dict[str, Any]], reviews: pd.DataFrame | None = None) -> None:
-    """Add legacy keyword labels and, when available, review-level cluster profiles.
+    """Add legacy keyword labels and the official review-level cluster profile.
 
     Per-issue ratios use complaint reviews as their denominator. A multi-label review
     therefore contributes once to each matching issue, so those ratios need not sum
-    to 100 percent.
+    to 100 percent. ``label_kind`` and ``dominant_issue_type`` define the official
+    representative label. ``issue_type`` remains a keyword-only compatibility field.
     """
     for cluster in clusters:
         scores = {issue: len(set(cluster["keywords"]) & terms) for issue, terms in ISSUE_KEYWORDS.items()}
@@ -328,6 +329,7 @@ def annotate_cluster_types(clusters: list[dict[str, Any]], reviews: pd.DataFrame
         if non_complaint_count > complaint_count:
             cluster["label_kind"] = "general"
             cluster["dominant_issue_type"] = None
+            cluster["representative_label"] = "General / Non-complaint"
             continue
 
         ranked = issue_counts.most_common()
@@ -338,9 +340,11 @@ def annotate_cluster_types(clusters: list[dict[str, Any]], reviews: pd.DataFrame
         if complaint_count > non_complaint_count and has_strict_issue_majority and has_single_leader:
             cluster["dominant_issue_type"] = top_issue
             cluster["label_kind"] = "other" if top_issue == "Other / Unclassified" else "issue"
+            cluster["representative_label"] = top_issue
         else:
             cluster["label_kind"] = "mixed"
             cluster["dominant_issue_type"] = None
+            cluster["representative_label"] = "Mixed / No dominant issue"
 
 
 def group_by_issue(df: pd.DataFrame) -> dict[str, list[int]]:

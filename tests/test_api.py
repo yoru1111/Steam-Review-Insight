@@ -36,6 +36,8 @@ def test_search_and_analyze(reviews_df):
         assert response.status_code == 200, response.text
         assert response.json()["metadata"]["cache_used"] is True
         assert isinstance(response.json()["positive_aspects"], list)
+        cluster = response.json()["clusters"][0]
+        assert {"issue_type", "label_kind", "dominant_issue_type", "representative_label"} <= cluster.keys()
 
 
 def test_analyze_accepts_balanced_sample_mode(reviews_df):

@@ -227,6 +227,7 @@ def test_pipeline_result_and_json(reviews_df):
     assert sum(c["review_count"] for c in result["clusters"]) == len(reviews_df)
     assert all(c["keywords"] and c["representative_reviews"] for c in result["clusters"])
     assert all(c["label_kind"] in {"general", "issue", "other", "mixed"} for c in result["clusters"])
+    assert all(c["representative_label"] for c in result["clusters"])
     assert "positive_aspects" in result
     assert result["positive_aspects"]
     assert all(item["sufficient_evidence"] is (item["review_count"] >= config.min_priority_reviews)
@@ -299,6 +300,7 @@ def test_cluster_profile_is_general_when_non_complaints_are_majority():
     ])
     assert cluster["label_kind"] == "general"
     assert cluster["dominant_issue_type"] is None
+    assert cluster["representative_label"] == "General / Non-complaint"
     assert cluster["complaint_ratio"] == pytest.approx(0.25)
 
 
@@ -309,6 +311,7 @@ def test_cluster_profile_uses_dominant_specific_issue():
     ])
     assert cluster["label_kind"] == "issue"
     assert cluster["dominant_issue_type"] == "Bugs / Crashes"
+    assert cluster["representative_label"] == "Bugs / Crashes"
 
 
 def test_cluster_profile_uses_other_only_when_other_is_dominant():
@@ -318,6 +321,7 @@ def test_cluster_profile_uses_other_only_when_other_is_dominant():
     ])
     assert cluster["label_kind"] == "other"
     assert cluster["dominant_issue_type"] == "Other / Unclassified"
+    assert cluster["representative_label"] == "Other / Unclassified"
 
 
 def test_cluster_profile_is_mixed_without_a_clear_issue_majority():
@@ -328,6 +332,34 @@ def test_cluster_profile_is_mixed_without_a_clear_issue_majority():
     ])
     assert cluster["label_kind"] == "mixed"
     assert cluster["dominant_issue_type"] is None
+    assert cluster["representative_label"] == "Mixed / No dominant issue"
+
+
+def test_cluster_profile_is_mixed_when_top_issue_counts_are_tied():
+    cluster = _cluster_profile([
+        (True, ["Bugs / Crashes"]), (True, ["Bugs / Crashes"]),
+        (True, ["Gameplay"]), (True, ["Gameplay"]), (False, []),
+    ])
+
+    assert cluster["label_kind"] == "mixed"
+    assert cluster["dominant_issue_type"] is None
+    assert cluster["representative_label"] == "Mixed / No dominant issue"
+
+
+def test_official_cluster_label_does_not_replace_legacy_keyword_label():
+    frame = pd.DataFrame([
+        {"cluster_id": 0, "is_complaint": True, "issue_types": ["Bugs / Crashes"]},
+        {"cluster_id": 0, "is_complaint": True, "issue_types": ["Bugs / Crashes"]},
+        {"cluster_id": 0, "is_complaint": False, "issue_types": []},
+    ])
+    clusters = [{"cluster_id": 0, "keywords": ["gameplay", "combat"]}]
+
+    annotate_cluster_types(clusters, frame)
+
+    assert clusters[0]["issue_type"] == "Gameplay"
+    assert clusters[0]["label_kind"] == "issue"
+    assert clusters[0]["dominant_issue_type"] == "Bugs / Crashes"
+    assert clusters[0]["representative_label"] == "Bugs / Crashes"
 
 
 def test_cluster_profile_counts_multilabel_reviews_once_per_issue():
