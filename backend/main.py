@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from src.analysis import AnalysisConfig, analyze_reviews, compare_period_complaints
 from src.analysis.exceptions import AnalysisError
 
+from .analysis_cache import AnalysisResultCache
 from .data_adapter import (
     DataPipelineUnavailable,
     ReviewDataAdapter,
@@ -20,10 +21,13 @@ from .schemas import AnalyzeRequest, PeriodAnalysisRequest
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 
 
-def create_app(adapter: ReviewDataAdapter | None = None) -> FastAPI:
+def create_app(adapter: ReviewDataAdapter | None = None, *, analysis_cache: AnalysisResultCache | None = None,
+               analyzer=analyze_reviews) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.data_adapter = adapter or UnavailableDataAdapter()
+        app.state.analysis_cache = analysis_cache or AnalysisResultCache()
+        app.state.analyzer = analyzer
         yield
 
     app = FastAPI(title="Steam Review Insight API", version="0.1.0", lifespan=lifespan)
@@ -52,7 +56,36 @@ def create_app(adapter: ReviewDataAdapter | None = None) -> FastAPI:
             config = AnalysisConfig()
             config.clustering.k = payload.k
             metadata = {**metadata, "app_id": payload.app_id}
-            return analyze_reviews(frame, config, metadata)
+            cache = request.app.state.analysis_cache
+            key = cache.build_key(
+                frame, app_id=payload.app_id, limit=payload.limit, sample_mode=payload.sample_mode,
+                k=payload.k, config=config.to_dict(), metadata=metadata,
+            )
+            if not payload.refresh:
+                cached = cache.get(key)
+                if cached is not None:
+                    cached_metadata = cached.setdefault("metadata", {})
+                    cached_metadata.update({
+                        "cache_used": bool(metadata.get("cache_used", False)),
+                        "data_source": metadata.get("data_source", "in_memory_dataframe"),
+                        "sample_mode": metadata.get("sample_mode", payload.sample_mode),
+                        "sampling": metadata.get("sampling"),
+                    })
+                    cached_metadata["analysis_cache_hit"] = True
+                    return cached
+            result = request.app.state.analyzer(frame, config, metadata)
+            try:
+                return cache.put(key, result)
+            except OSError:
+                result_metadata = result.setdefault("metadata", {})
+                result_metadata.update({
+                    "analysis_cache_hit": False,
+                    "analysis_cache_stored": False,
+                    "analysis_algorithm_version": cache.algorithm_version,
+                    "analysis_result_schema_version": cache.schema_version,
+                    "analysis_snapshot_id": key.snapshot_id,
+                })
+                return result
         except DataPipelineUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except AnalysisError as exc:

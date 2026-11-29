@@ -22,6 +22,64 @@
 `game`, `summary`, `sentiment`, `clustering`, `clusters`, `priorities`, `positive_aspects`, `metadata`, `warnings`가
 있습니다. 분석 입력 오류는 `422`, Adapter 미연결은 `503`, 예상하지 못한 오류는 `500`입니다.
 
+### Completed analysis result cache
+
+`POST /api/analyze` reuses a completed result only when the normalized analysis request and the actual
+ordered review input are identical. Omitted request defaults and the same explicitly supplied defaults
+produce the same key. The key is a SHA-256 digest over `app_id`, `limit`, `sample_mode`, language, `k`,
+period/collection conditions when present, the complete `AnalysisConfig`, the analysis algorithm version,
+the result schema version, and a SHA-256 fingerprint of analysis-relevant review values. Review text is
+hashed but is not copied into the key descriptor. Volatile timestamps, the request-local review-cache flag,
+API credentials, and environment variables are not key inputs.
+
+Completed results are stored as one JSON envelope per digest under `data/analysis_cache`. A temporary file
+in the same directory is flushed and atomically replaced, so a partial write is never published. Each read
+checks the key, snapshot fingerprint, cache format, algorithm version, schema version, expiry, complete result
+shape, result checksum, and normalized conditions. A malformed, incomplete, expired, or version-mismatched entry is a miss. Failed
+analyses are never written. The default retention is 30 days, with lazy pruning to at most 256 entries and
+512 MiB; the oldest files are removed first. These process-local settings may be overridden when constructing
+`AnalysisResultCache`.
+
+`refresh: true` continues to refresh the review data and also bypasses any completed-result hit. The newly
+completed result replaces the entry for its resulting key. This cache is persistent across API process
+restarts, but it does not yet deduplicate concurrent in-flight work.
+
+`metadata.cache_used` keeps its original meaning: whether the review collection/preprocessing adapter reused
+data for the current request. It must not be used as the completed-analysis cache flag. New metadata fields are:
+
+| Field | Meaning |
+| --- | --- |
+| `analysis_cache_hit` | `true` only when this response reused a completed analysis result |
+| `analysis_cache_stored` | whether the completed result was persisted successfully |
+| `analysis_cache_version` | on-disk envelope format version |
+| `analysis_algorithm_version` | explicit invalidation version for analysis behavior |
+| `analysis_result_schema_version` | explicit invalidation version for the response schema |
+| `analysis_snapshot_id` | SHA-256 fingerprint of the ordered analysis input reviews |
+| `analysis_cache_key` | SHA-256 digest of all normalized key inputs |
+| `analysis_cached_at_utc` | time at which this result was generated and stored |
+| `analysis_cache_expires_at_utc` | time after which the entry cannot be reused |
+
+On a hit, `analyzed_at_utc` and `analysis_cached_at_utc` remain the original result-generation times. The
+request-local `cache_used`, `data_source`, `sample_mode`, and `sampling` fields are refreshed from the current
+adapter response so that final-result reuse cannot turn an old review-cache flag into the current one.
+
+```json
+{
+  "metadata": {
+    "cache_used": true,
+    "analysis_cache_hit": true,
+    "analysis_cache_stored": true,
+    "analysis_cache_version": 1,
+    "analysis_algorithm_version": "analysis-a1-a2-a3-v1",
+    "analysis_result_schema_version": "1",
+    "analysis_snapshot_id": "sha256:...",
+    "analysis_cache_key": "...",
+    "analysis_cached_at_utc": "2026-11-29T13:00:00+00:00",
+    "analysis_cache_expires_at_utc": "2026-12-29T13:00:00+00:00"
+  }
+}
+```
+
 각 cluster는 번호, 개수, 상위 키워드, 참고 이슈 유형, Steam 추천/비추천 비율, VADER 통계와
 대표 리뷰를 포함합니다. 각 priority는 이슈 유형, 개수, 전체 대비 비율, 부정 비율, 평균 compound,
 부정 강도, 점수, 대표 리뷰와 `score_basis`를 포함합니다. 언급 리뷰 수가 `metadata.config.min_priority_reviews`
