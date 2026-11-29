@@ -166,6 +166,100 @@ label describes the cluster as a whole; `issue_review_counts`, `issue_review_rat
 균형 모드 응답의 `metadata.sampling`에는 실제 API 조건의 모집단 분포와 분석 표본 분포가 별도로
 포함됩니다. `selected_ratios`의 50:50은 분석 설계이며 Steam 전체 평가 비율이 아닙니다.
 
+## `POST /api/analysis/compare-periods`
+
+This endpoint requests two preprocessed period DataFrames from an adapter implementing
+`get_comparison_reviews()` and returns complaint-type analysis. It is intentionally separate from the
+data extension's `/api/reviews/compare`, which returns collection metadata only.
+
+Request:
+
+```json
+{
+  "app_id": 620,
+  "reference_date": "2026-11-01",
+  "window_days": 7,
+  "timezone": "Asia/Seoul",
+  "language": "english",
+  "limit_per_period": 1000,
+  "sample_mode": "recent",
+  "minimum_required_count": 30,
+  "refresh": false
+}
+```
+
+The date is delegated to the data adapter as a `date`. The analysis backend does not construct the
+window or collect reviews. Parameter validation errors return 422. A missing period adapter returns
+503. Invalid analysis input returns 422, and an incompatible adapter result returns 502.
+
+Response excerpt:
+
+```json
+{
+  "status": "complete",
+  "comparison_ready": true,
+  "comparable_conditions": true,
+  "conditions": {
+    "reference_date": "2026-11-01",
+    "window_days": 7,
+    "language": "english"
+  },
+  "before": {
+    "status": "complete",
+    "analysis_ready": true,
+    "review_count": 1000,
+    "complaint_review_count": 120,
+    "complaint_review_ratio": 0.12,
+    "duplicate_reviews_removed": 0,
+    "minimum_required_count": 30
+  },
+  "after": {
+    "status": "complete",
+    "analysis_ready": true,
+    "review_count": 800,
+    "complaint_review_count": 80,
+    "complaint_review_ratio": 0.10,
+    "duplicate_reviews_removed": 0,
+    "minimum_required_count": 30
+  },
+  "issue_comparisons": [
+    {
+      "issue_type": "Bugs / Crashes",
+      "before": {
+        "review_count": 50,
+        "review_ratio": 0.05,
+        "recommended_review_count": 10,
+        "not_recommended_review_count": 40
+      },
+      "after": {
+        "review_count": 24,
+        "review_ratio": 0.03,
+        "recommended_review_count": 6,
+        "not_recommended_review_count": 18
+      },
+      "review_count_change": -26,
+      "review_ratio_change": -0.02,
+      "review_ratio_percentage_point_change": -2.0,
+      "relative_review_ratio_change": -0.4
+    }
+  ],
+  "limitations": [
+    "Observed changes are associations between review periods and do not establish that an update caused them."
+  ]
+}
+```
+
+The period ratio denominator is that period's complete analyzed review count. A type found in only one
+period remains in `issue_comparisons`. An existing denominator with no matches yields 0 and 0.0; an
+empty period yields a null ratio. `relative_review_ratio_change` is null when the before ratio is zero.
+Recommended and not-recommended complaint counts are descriptive splits and do not change complaint
+detection. Multi-label reviews count once per matching type.
+
+Clients must check `comparison_ready`, `comparable_conditions`, both period statuses, and
+`limitations` before presenting a change as comparable. Collection failures, shortages, future or
+partial periods, condition mismatches, and overlapping review IDs must not be displayed as ordinary
+complaint decreases. The response never claims that an update caused a measured change.
+
 ## `GET /api/analyze/status/{job_id}`
 
 현재 백그라운드 작업을 구현하지 않았기 때문에 `501 Not Implemented`를 반환합니다. 존재하지 않는

@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from src.analysis import AnalysisConfig, analyze_reviews
+from src.analysis import AnalysisConfig, analyze_reviews, compare_period_complaints
 from src.analysis.exceptions import AnalysisError
 
 from .data_adapter import (
@@ -15,7 +15,7 @@ from .data_adapter import (
     UnavailableDataAdapter,
     create_default_adapter,
 )
-from .schemas import AnalyzeRequest
+from .schemas import AnalyzeRequest, PeriodAnalysisRequest
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 
@@ -63,6 +63,36 @@ def create_app(adapter: ReviewDataAdapter | None = None) -> FastAPI:
     @app.get("/api/analyze/status/{job_id}")
     def analysis_status(job_id: str) -> dict[str, str]:
         raise HTTPException(status_code=501, detail="Background analysis jobs are not implemented; /api/analyze is synchronous")
+
+    @app.post("/api/analysis/compare-periods")
+    def compare_periods(payload: PeriodAnalysisRequest, request: Request) -> dict[str, Any]:
+        adapter = request.app.state.data_adapter
+        operation = getattr(adapter, "get_comparison_reviews", None)
+        if operation is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Data adapter does not provide get_comparison_reviews; integrate the period data adapter first",
+            )
+        try:
+            collected = operation(**payload.model_dump())
+            return compare_period_complaints(
+                collected.before.frame,
+                collected.after.frame,
+                before_metadata=collected.before.metadata,
+                after_metadata=collected.after.metadata,
+                conditions=collected.conditions,
+                source_status=collected.status,
+                source_comparison_ready=collected.comparison_ready,
+                source_comparable_conditions=collected.comparable_conditions,
+                source_warnings=collected.warnings,
+                minimum_required_count=payload.minimum_required_count,
+            )
+        except DataPipelineUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except (AnalysisError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except (AttributeError, OSError) as exc:
+            raise HTTPException(status_code=502, detail=f"Period comparison data failed: {exc}") from exc
 
     # Mounted last so /api/* and /docs keep priority; serves frontend/index.html at "/".
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
