@@ -131,8 +131,9 @@ API 키가 없어도 Steam App ID를 직접 입력해 리뷰를 수집하고 분
 ```
 
 `backend.data_adapter.create_default_adapter()`가 실제 `ReviewPipeline`을 생성하므로 전처리 모듈은
-기본 FastAPI 앱에 연결되어 있습니다. `/api/analyze`는 동기 요청이며 백그라운드 작업 상태 API는
-구현되어 있지 않습니다.
+기본 FastAPI 앱에 연결되어 있습니다. 기존 `/api/analyze` 동기 요청은 유지되며, 긴 분석은
+`/api/analyze/jobs`로 제출한 뒤 상태 API를 polling할 수 있습니다. Job registry와 활성 요청 중복
+방지는 단일 API 프로세스 범위이므로 현재 로컬 배포에서는 uvicorn worker 하나를 사용합니다.
 
 주요 API:
 
@@ -141,6 +142,8 @@ API 키가 없어도 Steam App ID를 직접 입력해 리뷰를 수집하고 분
 | GET | `/api/health` | 서버 상태 확인 |
 | GET | `/api/games/search?query=portal` | 게임 이름 검색 |
 | POST | `/api/analyze` | App ID의 리뷰 수집·전처리·분석 |
+| POST | `/api/analyze/jobs` | 비동기 분석 Job 생성 또는 동일 활성 Job 재사용 |
+| GET | `/api/analyze/status/{job_id}` | Job 상태 및 완료 결과 조회 |
 
 분석 요청 예시:
 

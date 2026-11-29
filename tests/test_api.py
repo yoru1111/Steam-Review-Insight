@@ -81,7 +81,7 @@ def test_unconnected_adapter_and_status():
     with TestClient(create_app(UnavailableDataAdapter())) as client:
         assert client.get("/api/games/search", params={"query": "game"}).status_code == 503
         assert client.post("/api/analyze", json={"app_id": 10}).status_code == 503
-        assert client.get("/api/analyze/status/not-real").status_code == 501
+        assert client.get("/api/analyze/status/not-real").status_code == 404
 
 
 def test_frontend_served_without_shadowing_api():

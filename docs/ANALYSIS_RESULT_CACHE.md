@@ -31,18 +31,24 @@ or its result checksum, cache, algorithm, or schema version differs. Lazy mainte
 entries or 512 MiB, removing expired and then oldest entries. `refresh: true` bypasses a completed-result read and publishes a new
 successful result. Exceptions are returned through the existing API error handling and are never cached.
 
-## Concurrency and future job integration
+## Job integration and concurrency
 
-Writes are atomic and file operations are protected inside one process. Two simultaneous misses may still run
-the same analysis twice; in-flight deduplication belongs to the later asynchronous Job API. That layer can build
-the same `CacheKey`, check `AnalysisResultCache`, coordinate work, and call `put()` only after successful job
-completion.
+`AnalysisExecutionService` is the single path for synchronous and asynchronous execution. The in-process Job
+manager atomically deduplicates equal `queued` and `running` request conditions before the review snapshot is
+known. The service then fingerprints the actual adapter output and uses this cache without a second cache
+implementation. A valid hit skips the analyzer; refresh bypasses the read; failures are not stored.
+
+The pre-snapshot request digest and final cache digest intentionally differ. The former coordinates only active
+work using normalized known request/configuration values. The latter additionally includes adapter-resolved
+language, available period/collection metadata, and actual ordered review content. Completed or failed jobs are
+removed from the active map, so they cannot permanently suppress a future snapshot check.
 
 ## Limitations
 
 - Manual analysis behavior changes must bump `ANALYSIS_ALGORITHM_VERSION`; response compatibility changes must
   bump `ANALYSIS_RESULT_SCHEMA_VERSION`.
 - The cache is local to one filesystem and has no cross-host locking or replication.
+- Active-job deduplication is also process-local; multiple uvicorn workers can still race on a cache miss.
 - A hit still calls the review adapter because current input content must be fingerprinted and the current
   review-cache metadata must remain accurate.
 - Cached response JSON contains the same representative review text as a normal analysis response. It does not
@@ -56,3 +62,9 @@ condition. One measured run, including input fingerprinting, analysis, and atomi
 Rebuilding the fingerprint and reading the completed result took 0.006687 s (111.8x for that run). This is a
 single local development measurement, not a production latency guarantee; collection was intentionally excluded
 and no result is claimed for other games, review counts, hardware, or concurrent load.
+
+On the same date, two genuinely overlapping HTTP submissions used the same 997-review local snapshot and
+returned one active job ID with `deduplicated` values `false` and `true`. The first job completed successfully;
+polling observed completion after 0.902292 s. A later terminal job received a new job ID and returned
+`analysis_cache_hit: true`; polling observed completion after 0.018738 s. These include TestClient request and
+polling overhead, exclude Steam network collection, and are development observations rather than latency SLAs.

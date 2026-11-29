@@ -318,7 +318,117 @@ Clients must check `comparison_ready`, `comparable_conditions`, both period stat
 partial periods, condition mismatches, and overlapping review IDs must not be displayed as ordinary
 complaint decreases. The response never claims that an update caused a measured change.
 
+## `POST /api/analyze/jobs`
+
+This asynchronous endpoint accepts the same request body and validation rules as `POST /api/analyze` and
+returns `202 Accepted` without waiting for collection or analysis to finish.
+
+```json
+{
+  "app_id": 1091500,
+  "limit": 1000,
+  "k": 5,
+  "refresh": false,
+  "sample_mode": "recent"
+}
+```
+
+```json
+{
+  "job_id": "a89f99cd1c31487e857f28c903f6647b",
+  "status": "queued",
+  "created_at_utc": "2026-11-29T14:00:00+00:00",
+  "started_at_utc": null,
+  "completed_at_utc": null,
+  "conditions": {
+    "request": {
+      "app_id": 1091500,
+      "limit": 1000,
+      "k": 5,
+      "refresh": false,
+      "sample_mode": "recent"
+    },
+    "analysis_config": {
+      "tfidf": {"max_features": 5000, "min_df": 1, "max_df": 0.95, "ngram_range": [1, 2]},
+      "clustering": {
+        "k": 5, "random_state": 42, "top_keywords": 10, "representative_reviews": 3,
+        "silhouette_sample_size": 2000, "minibatch_threshold": 10000
+      },
+      "sentiment": {"positive_threshold": 0.05, "negative_threshold": -0.05},
+      "priority_weights": {"frequency": 0.4, "negative_ratio": 0.3, "negative_severity": 0.3},
+      "min_priority_reviews": 3,
+      "priority_prior_strength": 20.0
+    },
+    "algorithm_version": "analysis-a1-a2-a3-v1",
+    "result_schema_version": "1"
+  },
+  "analysis_cache_hit": null,
+  "review_cache_used": null,
+  "result": null,
+  "error": null,
+  "deduplicated": false
+}
+```
+
+The active-request key is a SHA-256 digest of the Pydantic-normalized request, the complete effective
+`AnalysisConfig`, and the analysis/result versions. Consequently omitted defaults and identical explicit
+defaults deduplicate. `refresh` is part of this key, so a refresh request does not attach to a non-refresh job.
+`app_id`, `limit`, `sample_mode`, and `k` are independently distinguished. The current `/api/analyze` request
+contract does not expose language or period inputs; adapter-resolved language and period/collection metadata
+are included later in the final A-4-1 cache key. If those request fields are added later, they must also remain
+in the normalized request key.
+
+Lookup and registration of a `queued` or `running` request happen under one process-local lock. An identical
+active request returns the existing `job_id` and `deduplicated: true`. Terminal jobs never block a new request.
+Before the adapter returns, the active-request key cannot contain a review fingerprint. After collection, the
+shared `AnalysisExecutionService` builds the content-aware A-4-1 cache key. This separation avoids pretending
+that an unresolved input snapshot is known. A later request always reads the adapter again; changed review
+content therefore cannot reuse an old completed result. The synchronous endpoint uses the same manager and
+waits for the shared active job, preventing duplicate synchronous/asynchronous analysis in this process.
+
+The default manager uses two worker threads, accepts at most 100 active jobs, and retains at most 1,000 terminal
+records for one hour. A full active queue returns `503`. Collection, fingerprinting, cache I/O, and CPU analysis
+run in these worker threads rather than on the FastAPI event loop. No synthetic percentage or estimated progress
+is returned.
+
 ## `GET /api/analyze/status/{job_id}`
 
-현재 백그라운드 작업을 구현하지 않았기 때문에 `501 Not Implemented`를 반환합니다. 존재하지 않는
-진행 상태를 만들지 않습니다.
+Returns one of `queued`, `running`, `completed`, or `failed`. Unknown and expired job IDs return `404`.
+
+```json
+{
+  "job_id": "a89f99cd1c31487e857f28c903f6647b",
+  "status": "completed",
+  "created_at_utc": "2026-11-29T14:00:00+00:00",
+  "started_at_utc": "2026-11-29T14:00:00.010000+00:00",
+  "completed_at_utc": "2026-11-29T14:00:00.710000+00:00",
+  "conditions": {"request": {"app_id": 1091500, "limit": 1000, "k": 5, "refresh": false, "sample_mode": "recent"}},
+  "analysis_cache_hit": true,
+  "review_cache_used": true,
+  "result": {"game": {}, "summary": {}, "metadata": {}},
+  "error": null
+}
+```
+
+`analysis_cache_hit` reports reuse of the completed analysis result. `review_cache_used` mirrors the result's
+existing `metadata.cache_used` meaning. On failure, `result` remains null and `error` contains only a stable code
+and safe generic message, for example `{"code":"internal_error","message":"The analysis job failed."}`.
+Exception strings, tracebacks, API keys, and environment variables are not exposed.
+
+State transitions are `queued -> running -> completed` or `queued/running -> failed`. A failed job releases its
+active key, so retrying creates a new job. Graceful application shutdown stops accepting submissions and waits
+for current work. The registry itself is in memory: after a hard stop or restart, old job IDs return `404`, while
+successfully persisted A-4-1 results remain reusable by a new job. Deduplication and concurrency limits apply to
+one application process only. Multiple uvicorn workers or servers have independent registries and can execute
+the same request; this deployment must use one worker unless a future shared queue/lock is introduced.
+
+### UI polling and migration
+
+The UI should submit once, store `job_id`, then poll the status endpoint at a modest fixed interval such as
+500 ms to 2 s. It should stop on `completed` or `failed`, render `result` only for `completed`, handle `404` as an
+expired/restarted job, and allow a retry after failure. Do not derive a progress bar from elapsed time. Disable
+the button for user feedback, but rely on backend `deduplicated` behavior for correctness.
+
+To migrate from the synchronous API, replace `POST /api/analyze` with `POST /api/analyze/jobs`, then render the
+same analysis response from the terminal `result` field. Request JSON and completed result JSON are unchanged.
+The original synchronous endpoint remains supported for backward compatibility.
