@@ -68,3 +68,9 @@ returned one active job ID with `deduplicated` values `false` and `true`. The fi
 polling observed completion after 0.902292 s. A later terminal job received a new job ID and returned
 `analysis_cache_hit: true`; polling observed completion after 0.018738 s. These include TestClient request and
 polling overhead, exclude Steam network collection, and are development observations rather than latency SLAs.
+
+The local completed response sizes were also measured separately from runtime memory. The current 996-review
+Cyberpunk result encoded to 86,755 bytes of compact UTF-8 JSON and a recursive `sys.getsizeof` traversal estimated
+132,596 bytes. The preserved 9,956-review result measured 198,358 JSON bytes and 229,172 recursively estimated
+bytes. Neither recursive estimate is a precise process-memory measurement. The Job manager therefore enforces a
+64 MiB total budget using deterministic serialized bytes, alongside its one-hour and 1,000-record limits.

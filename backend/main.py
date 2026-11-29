@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +22,14 @@ from .schemas import AnalyzeRequest, PeriodAnalysisRequest
 from .jobs import AnalysisJobManager, JobNotFound, JobQueueFull
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+LOG = logging.getLogger(__name__)
 
 
 def create_app(adapter: ReviewDataAdapter | None = None, *, analysis_cache: AnalysisResultCache | None = None,
                analyzer=analyze_reviews, max_analysis_workers: int = 2,
                max_active_jobs: int = 100, max_job_records: int = 1000,
-               job_retention_seconds: int = 3600) -> FastAPI:
+               job_retention_seconds: int = 3600,
+               max_job_result_bytes: int = 64 * 1024 * 1024) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.data_adapter = adapter or UnavailableDataAdapter()
@@ -38,7 +41,7 @@ def create_app(adapter: ReviewDataAdapter | None = None, *, analysis_cache: Anal
         app.state.job_manager = AnalysisJobManager(
             app.state.analysis_service, max_workers=max_analysis_workers,
             max_active_jobs=max_active_jobs, max_records=max_job_records,
-            retention_seconds=job_retention_seconds,
+            retention_seconds=job_retention_seconds, max_result_bytes=max_job_result_bytes,
         )
         try:
             yield
@@ -65,7 +68,7 @@ def create_app(adapter: ReviewDataAdapter | None = None, *, analysis_cache: Anal
     @app.post("/api/analyze")
     def analyze(payload: AnalyzeRequest, request: Request) -> dict[str, Any]:
         try:
-            submitted, _deduplicated = request.app.state.job_manager.submit(payload)
+            submitted, _deduplicated = request.app.state.job_manager.submit(payload, wait_for_result=True)
             completed = request.app.state.job_manager.wait(submitted["job_id"])
             return completed["result"]
         except DataPipelineUnavailable as exc:
@@ -75,7 +78,10 @@ def create_app(adapter: ReviewDataAdapter | None = None, *, analysis_cache: Anal
         except JobQueueFull as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Analysis failed: {exc}") from exc
+            LOG.exception("Synchronous analysis failed")
+            raise HTTPException(
+                status_code=500, detail="Analysis failed due to an internal server error"
+            ) from exc
 
     @app.post("/api/analyze/jobs", status_code=202)
     def create_analysis_job(payload: AnalyzeRequest, request: Request) -> dict[str, Any]:

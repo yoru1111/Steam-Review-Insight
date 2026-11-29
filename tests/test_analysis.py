@@ -441,6 +441,12 @@ def test_smoothed_priority_corrects_synthetic_nine_vs_717_inversion():
     priorities = calculate_priorities(frame)
     by_type = {item["issue_type"]: item for item in priorities}
 
+    assert by_type["UI / Usability"]["score_basis"]["baseline_negative_review_ratio"] == pytest.approx(0.259)
+    assert by_type["UI / Usability"]["score_basis"]["baseline_negative_sentiment_severity"] == pytest.approx(0.1515)
+    assert by_type["UI / Usability"]["legacy_priority_score"] == pytest.approx(0.5736)
+    assert by_type["UI / Usability"]["priority_score"] == pytest.approx(0.2654275862)
+    assert by_type["Bugs / Crashes"]["legacy_priority_score"] == pytest.approx(0.4514025105)
+    assert by_type["Bugs / Crashes"]["priority_score"] == pytest.approx(0.4502776119)
     assert by_type["UI / Usability"]["legacy_priority_score"] > by_type["Bugs / Crashes"]["legacy_priority_score"]
     assert by_type["Bugs / Crashes"]["priority_score"] > by_type["UI / Usability"]["priority_score"]
     assert by_type["Bugs / Crashes"]["priority_rank"] < by_type["UI / Usability"]["priority_rank"]

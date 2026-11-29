@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.analysis_cache import AnalysisResultCache
 from backend.main import create_app
+from backend.schemas import AnalyzeRequest
 
 
 class MutableAdapter:
@@ -234,13 +235,12 @@ def test_missing_job_and_retention_cleanup(tmp_path, reviews_df):
         assert client.get("/api/analyze/status/missing").status_code == 404
         job = client.post("/api/analyze/jobs", json={"app_id": 999, "limit": 12, "k": 4}).json()
         deadline = time.monotonic() + 5
-        while analyzer.calls == 0 and time.monotonic() < deadline:
-            time.sleep(0.01)
-        deadline = time.monotonic() + 5
-        while client.app.state.job_manager._futures[job["job_id"]].running() and time.monotonic() < deadline:
+        status = 200
+        while status != 404 and time.monotonic() < deadline:
+            status = client.get(f"/api/analyze/status/{job['job_id']}").status_code
             time.sleep(0.01)
         client.app.state.job_manager.cleanup()
-        assert client.get(f"/api/analyze/status/{job['job_id']}").status_code == 404
+        assert status == 404
 
 
 def test_active_queue_limit_returns_503(tmp_path, reviews_df):
@@ -264,3 +264,83 @@ def test_terminal_record_count_is_bounded(tmp_path, reviews_df):
         client.app.state.job_manager.cleanup()
         assert client.get(f"/api/analyze/status/{first['job_id']}").status_code == 404
         assert client.get(f"/api/analyze/status/{second['job_id']}").status_code == 200
+
+
+def test_sync_internal_error_does_not_expose_exception_details(tmp_path, reviews_df, monkeypatch):
+    secret = "API_KEY=do-not-leak /home/internal/traceback.py"
+    monkeypatch.setenv("PRIVATE_ANALYSIS_TOKEN", secret)
+    analyzer = ControlledAnalyzer(fail=True)
+    with make_client(tmp_path, reviews_df, analyzer) as client:
+        response = client.post("/api/analyze", json={"app_id": 999, "limit": 12, "k": 4})
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Analysis failed due to an internal server error"}
+    assert secret not in response.text
+    assert "traceback" not in response.text.casefold()
+    assert "PRIVATE_ANALYSIS_TOKEN" not in response.text
+
+
+def test_result_byte_budget_evicts_oldest_terminal_job(tmp_path, reviews_df):
+    analyzer = ControlledAnalyzer()
+    with make_client(tmp_path, reviews_df, analyzer) as client:
+        first = client.post("/api/analyze/jobs", json={"app_id": 999, "limit": 12, "k": 3}).json()
+        first_done = wait_for_status(client, first["job_id"], {"completed"})
+        second = client.post("/api/analyze/jobs", json={"app_id": 999, "limit": 12, "k": 4}).json()
+        second_done = wait_for_status(client, second["job_id"], {"completed"})
+        manager = client.app.state.job_manager
+        manager.max_result_bytes = max(first_done["result_size_bytes"], second_done["result_size_bytes"])
+        manager.cleanup()
+        assert client.get(f"/api/analyze/status/{first['job_id']}").status_code == 404
+        assert client.get(f"/api/analyze/status/{second['job_id']}").status_code == 200
+
+
+def test_waiting_result_is_protected_from_concurrent_get_and_cleanup(tmp_path, reviews_df):
+    analyzer = ControlledAnalyzer()
+    with make_client(tmp_path, reviews_df, analyzer, max_job_result_bytes=1) as client:
+        manager = client.app.state.job_manager
+        submitted, _ = manager.submit(
+            AnalyzeRequest(app_id=999, limit=12, k=4), wait_for_result=True,
+        )
+        job_id = submitted["job_id"]
+        manager._futures[job_id].result(timeout=5)
+
+        def read_repeatedly():
+            return [manager.get(job_id)["status"] for _ in range(20)]
+
+        def clean_repeatedly():
+            for _ in range(20):
+                manager.cleanup()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            readers = [pool.submit(read_repeatedly) for _ in range(2)]
+            cleaner = pool.submit(clean_repeatedly)
+            assert all(status == "completed" for future in readers for status in future.result())
+            cleaner.result()
+        completed = manager.wait(job_id)
+        assert completed["status"] == "completed"
+        assert completed["result"]["summary"]["review_count"] == 12
+        assert client.get(f"/api/analyze/status/{job_id}").status_code == 404
+
+
+def test_job_result_survives_cache_write_failure(tmp_path, reviews_df, monkeypatch):
+    analyzer = ControlledAnalyzer()
+    cache = AnalysisResultCache(tmp_path)
+    monkeypatch.setattr(cache, "put", lambda key, result: (_ for _ in ()).throw(OSError("disk secret")))
+    app = create_app(MutableAdapter(reviews_df), analysis_cache=cache, analyzer=analyzer)
+    with TestClient(app) as client:
+        job = client.post("/api/analyze/jobs", json={"app_id": 999, "limit": 12, "k": 4}).json()
+        completed = wait_for_status(client, job["job_id"], {"completed"})
+        assert completed["result"]["metadata"]["analysis_cache_stored"] is False
+        assert completed["result"]["summary"]["review_count"] == 12
+        assert completed["result_size_bytes"] > 0
+
+
+def test_job_result_survives_immediately_expired_cache_entry(tmp_path, reviews_df):
+    analyzer = ControlledAnalyzer()
+    cache = AnalysisResultCache(tmp_path, ttl_seconds=-1)
+    app = create_app(MutableAdapter(reviews_df), analysis_cache=cache, analyzer=analyzer)
+    with TestClient(app) as client:
+        job = client.post("/api/analyze/jobs", json={"app_id": 999, "limit": 12, "k": 4}).json()
+        completed = wait_for_status(client, job["job_id"], {"completed"})
+        assert completed["result"]["metadata"]["analysis_cache_stored"] is True
+        assert completed["result"]["summary"]["review_count"] == 12
+        assert client.get(f"/api/analyze/status/{job['job_id']}").status_code == 200

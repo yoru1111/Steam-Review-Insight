@@ -73,9 +73,14 @@ small extreme categories moved substantially while large
 categories moved little: Cyberpunk Recent Bugs (n=704) changed by 0.0030, and Cyberpunk Balanced Bugs
 (n=1,806) changed by 0.0016.
 
-The explicit synthetic 1,000-review scenario used UI n=9 with 100% negative ratio and severity 0.90,
-Bugs n=717 with 250 negative reviews and severity 0.20, and baselines 0.20/0.10. At m=20, the raw
-scores were UI 0.5736 and Bugs 0.4514; smoothing both components produced UI 0.2426 and Bugs 0.4494.
+The explicit, internally consistent synthetic 1,000-review scenario used UI n=9 with 100% negative
+ratio and severity 0.90, Bugs n=717 with 250 negative reviews and severity 0.20, and 274 unlabeled
+recommended reviews. Its baselines calculated from those same 1,000 rows are 0.2590 for the negative
+ratio and 0.1515 for negative severity. At m=20, the raw scores are UI 0.573600 and Bugs 0.451403;
+smoothing both components produces UI 0.265428 and Bugs 0.450278. The prior 0.20/0.10 baseline
+description was not mathematically compatible with 250 negative reviews inside the 717-review Bugs
+subset and has been removed. This correction affects only the synthetic example, not any real snapshot,
+the formula, or the m=20 decision.
 
 The main actionable rank changes at m=20 were:
 

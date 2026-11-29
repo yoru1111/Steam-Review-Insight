@@ -365,6 +365,7 @@ returns `202 Accepted` without waiting for collection or analysis to finish.
   "analysis_cache_hit": null,
   "review_cache_used": null,
   "result": null,
+  "result_size_bytes": null,
   "error": null,
   "deduplicated": false
 }
@@ -386,10 +387,14 @@ that an unresolved input snapshot is known. A later request always reads the ada
 content therefore cannot reuse an old completed result. The synchronous endpoint uses the same manager and
 waits for the shared active job, preventing duplicate synchronous/asynchronous analysis in this process.
 
-The default manager uses two worker threads, accepts at most 100 active jobs, and retains at most 1,000 terminal
-records for one hour. A full active queue returns `503`. Collection, fingerprinting, cache I/O, and CPU analysis
-run in these worker threads rather than on the FastAPI event loop. No synthetic percentage or estimated progress
-is returned.
+The default manager uses two worker threads, accepts at most 100 active jobs, and retains terminal records for
+at most one hour, 1,000 records, and 64 MiB of compact UTF-8 result JSON in total. These are simultaneous limits:
+expired and then oldest terminal jobs are removed until all limits are met. A removed ID returns `404`; its
+persisted A-4-1 cache entry is independent and may still serve a new job. `result_size_bytes` is the compact JSON
+measurement used for this budget and must not be interpreted as Python heap usage. A synchronous waiter protects
+its terminal result from cleanup until the response has copied it. A full active queue returns `503`. Collection,
+fingerprinting, cache I/O, and CPU analysis run in worker threads rather than on the FastAPI event loop. No
+synthetic percentage or estimated progress is returned.
 
 ## `GET /api/analyze/status/{job_id}`
 
@@ -406,6 +411,7 @@ Returns one of `queued`, `running`, `completed`, or `failed`. Unknown and expire
   "analysis_cache_hit": true,
   "review_cache_used": true,
   "result": {"game": {}, "summary": {}, "metadata": {}},
+  "result_size_bytes": 86755,
   "error": null
 }
 ```
@@ -421,6 +427,13 @@ for current work. The registry itself is in memory: after a hard stop or restart
 successfully persisted A-4-1 results remain reusable by a new job. Deduplication and concurrency limits apply to
 one application process only. Multiple uvicorn workers or servers have independent registries and can execute
 the same request; this deployment must use one worker unless a future shared queue/lock is introduced.
+
+Steam HTTP calls currently use a 15-second per-attempt transport timeout, at most three retries, bounded retry
+delays, and a request-count budget. This is not an end-to-end Job deadline: a collection can make many bounded
+requests, and CPU analysis has no safe thread cancellation point. The synchronous endpoint waits for the actual
+worker completion and has no separate server-side response deadline. A client/proxy timeout does not cancel the
+worker or release its active deduplication key. Graceful shutdown can therefore wait for slow work. The service
+does not claim cancellation until a cooperative process/job architecture is introduced.
 
 ### UI polling and migration
 

@@ -9,7 +9,7 @@ The current system follows this pipeline:
 1. The data pipeline requests public English reviews from Steam and stores paginated raw responses in a local cache.
 2. Preprocessing validates identifiers and labels, removes duplicates, cleans text, masks common personal identifiers, and publishes a standardized `pandas` DataFrame.
 3. The analysis backend applies TF-IDF, K-means clustering, VADER sentiment analysis, context-aware issue rules, and an issue-priority formula.
-4. FastAPI exposes game search and synchronous analysis endpoints. It returns JSON containing summary statistics, sentiment counts, clusters, priority items, representative reviews, sampling metadata, and warnings.
+4. FastAPI exposes game search plus backward-compatible synchronous analysis and asynchronous analysis Job endpoints. Completed analysis JSON contains summary statistics, sentiment counts, clusters, priority items, representative reviews, sampling metadata, and warnings.
 5. A separate team UI branch consumes the API. The UI was implemented by another team member; the present integration branch contains the collection, preprocessing, analysis, and API connection rather than claiming sole ownership of the whole application.
 
 The collection/preprocessing contribution and analysis-backend contribution were combined in merge commit `5b55ba5`. Balanced collection was added in `589d83a`, and two context-aware issue-detection improvements were added in `c5d9cce` and `ce27bf4`.
