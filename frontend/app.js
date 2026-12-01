@@ -30,17 +30,87 @@ const POSITIVES = {
 
 const MODE_KEY = "sri-view-mode";
 
-const ERROR_TITLES = {
-  422: "입력값이나 리뷰 데이터를 확인해 주세요",
-  500: "분석 중 서버 오류가 났어요",
-  501: "아직 지원하지 않는 기능이에요",
-  502: "게임 검색에 실패했어요",
-  503: "리뷰 데이터를 가져올 수 없어요",
+// Steam store genres come back in English.
+const GENRES = {
+  "Action": "액션", "Adventure": "어드벤처", "Casual": "캐주얼", "Indie": "인디", "RPG": "RPG",
+  "Strategy": "전략", "Simulation": "시뮬레이션", "Sports": "스포츠", "Racing": "레이싱",
+  "Massively Multiplayer": "대규모 멀티플레이", "Free To Play": "무료 플레이", "Early Access": "앞서 해보기",
+  "Utilities": "유틸리티", "Education": "교육", "Game Development": "게임 개발", "Photo Editing": "사진 편집",
+  "Animation & Modeling": "애니메이션·모델링", "Design & Illustration": "디자인·일러스트",
+  "Audio Production": "오디오 제작", "Video Production": "영상 제작",
 };
+
+const CHARTS = {
+  top_sellers: ["매출 순위", "전 세계 매출 순위예요"],
+  most_played: ["접속자 순위", "전 세계 동시 접속자 순위예요"],
+};
+
+const SCORE_PARTS = { frequency: "언급 빈도", negative_ratio: "비추천 비율", negative_severity: "부정 강도" };
+
+const EXCLUSION_REASONS = {
+  missing_text: "본문 없음",
+  empty_after_normalization: "정리하면 남는 글자 없음",
+  invalid_text_type: "본문 형식 오류",
+  duplicate_id: "중복 리뷰",
+  other_language: "다른 언어",
+  unknown_language: "언어 확인 불가",
+  missing_label: "추천 여부 없음",
+  invalid_label: "추천 여부 형식 오류",
+  invalid_app_id: "App ID 오류",
+  invalid_review_id: "리뷰 ID 오류",
+  invalid_timestamp_for_period: "작성 시각 확인 불가",
+  outside_requested_period: "요청 기간 밖",
+};
+
+const SHORTAGE_REASONS = {
+  "Fewer processed reviews than requested": "요청한 수보다 분석할 수 있는 리뷰가 적어요",
+  "Comparison window has not ended": "비교 기간이 아직 끝나지 않았어요",
+  "Below the project's minimum required review count": "비교에 필요한 최소 리뷰 수에 못 미쳐요",
+  "Conflicting review IDs were excluded from both windows": "두 기간에 겹친 리뷰를 뺐어요",
+  insufficient_data: "목표 리뷰 수보다 적게 모였어요",
+  partial: "수집이 끝까지 되지 않았거나 조건에 맞지 않는 리뷰가 있어요",
+  empty: "이 기간에 쓸 수 있는 리뷰가 없어요",
+  failed: "리뷰를 가져오지 못했어요",
+};
+
+const PERIOD_STATUS = {
+  complete: "충분히 수집",
+  insufficient_data: "리뷰 부족",
+  partial: "일부만 수집",
+  period_incomplete: "기간 진행 중",
+  empty: "리뷰 없음",
+  failed: "수집 실패",
+};
+
+// Request messages: status -> [title, detail]. A given detail replaces the server's English text.
+const ERROR_MESSAGES = {
+  422: ["입력값을 확인해 주세요"],
+  500: ["서버 오류가 났어요"],
+  502: ["Steam에서 데이터를 가져오지 못했어요"],
+  503: ["지금은 이용할 수 없어요"],
+};
+const SEARCH_MESSAGES = { 502: ["게임 검색에 실패했어요"], 503: ["게임 검색을 이용할 수 없어요"] };
+const SUBMIT_MESSAGES = { 503: ["분석 요청이 많아요", "잠시 뒤에 다시 시도해 주세요."] };
+const POLL_MESSAGES = {
+  404: ["분석 작업을 찾을 수 없어요", "작업이 만료됐거나 서버가 다시 시작됐어요. 다시 시도해 주세요."],
+};
+const COMPARE_MESSAGES = {
+  502: ["비교할 리뷰를 가져오지 못했어요"],
+  503: ["기간 비교를 이용할 수 없어요"],
+};
+const JOB_ERRORS = {
+  data_unavailable: ["리뷰 데이터를 가져올 수 없어요", "리뷰 수집 기능이 연결되지 않았어요."],
+  invalid_input: ["분석할 수 없는 설정이에요", "리뷰 수와 군집 수를 확인해 주세요."],
+  internal_error: ["분석 중 서버 오류가 났어요", "Steam에서 리뷰를 받지 못했거나 없는 App ID일 수 있어요. 다시 시도해도 같으면 서버 기록을 확인해 주세요."],
+};
+
+const POLL_INTERVAL_MS = 500;
+const MAX_FAILED_POLLS = 2;
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 // Shown under the sample-mode select so the user knows how each option picks reviews and what it is for.
 const SAMPLE_MODE_HELP = {
-  recent: "최신 리뷰: Steam에 최근 올라온 리뷰를 순서대로 가져와요. 추천 비율이 실제와 같아서 전체 반응을 볼 때 좋아요. 호평이 많은 게임은 불만 리뷰가 적게 모일 수 있어요.",
+  recent: "최신 리뷰: Steam에 최근 올라온 리뷰를 순서대로 가져와요. 요즘 반응을 볼 때 좋아요. 최근 리뷰만 모은 표본이라 추천 비율은 Steam 전체와 다를 수 있고, 호평이 많은 게임은 불만 리뷰가 적게 모일 수 있어요.",
   balanced: "추천·비추천 반반: 최근 추천 리뷰와 최근 비추천 리뷰를 같은 수만큼 따로 가져와요. 호평이 많은 게임에서도 불만 리뷰가 충분히 모여 개선점을 찾을 때 좋아요. 표본의 추천 비율은 일부러 50%로 맞춘 값이라, 전체 평가는 Steam 집계로 따로 보여드려요.",
 };
 
@@ -52,6 +122,28 @@ const WARNINGS = [
   [/^Requested (\d+) clusters, but only (\d+)/, (m) => `군집 ${m[1]}개를 요청했지만 ${m[2]}개만 만들어졌어요. 거의 같은 리뷰가 많을 수 있어요.`],
   [/^VADER may misread/, () => "글 감성(VADER)은 반어법, 게임 용어, 맥락을 잘못 읽을 수 있어요."],
   [/^Issue labels and priority scores/, () => "이슈 유형과 우선순위 점수는 키워드 규칙으로 낸 참고값이에요. 실제 결함의 심각도와는 달라요."],
+  [/^Label totals were observed in separate/, () => "추천·비추천 전체 수를 따로 조회해서 그 사이에 값이 달라졌을 수 있어요."],
+  [/^One or both filtered population counts/, () => "Steam 전체 추천·비추천 수가 없거나 서로 맞지 않아요."],
+  [/^Steam score summary does not match/, () => "Steam 집계가 조건에 맞는 리뷰 수와 달라 전체 추천 비율을 확인하지 못했어요."],
+  [/^Both filtered population observations/, () => "추천·비추천 전체 수를 모두 조회해야 전체 비율을 알 수 있어요."],
+  [/^Original CSV sampling conditions/, () => "CSV로 가져온 리뷰라 원래 수집 조건과 전체 비율을 알 수 없어요."],
+  [/^Preprocessing retained an earlier/, () => "이번 정제에 실패해서 이전에 저장한 리뷰를 사용했어요."],
+  [/^Fewer than 100 analysis-ready/, () => "분석할 수 있는 리뷰가 100건보다 적어요."],
+  [/^One recommendation label accounts/, () => "추천이나 비추천 한쪽이 리뷰의 90% 이상이에요."],
+  [/^Some rows were excluded/, () => "정제하면서 일부 리뷰를 뺐어요. 사유는 ‘데이터 품질’에서 볼 수 있어요."],
+  [/^Review source diagnostics/, () => "원본 리뷰에 빠진 값이나 이상한 값이 있어요."],
+  [/^Latest collection attempt did not complete/, () => "최근 수집이 끝까지 되지 않았어요."],
+  [/^Latest collection or refresh reported/, () => "최근 수집이나 갱신에서 오류가 났어요."],
+  [/^The timezone transition gives/, () => "시간대 변경(서머타임) 때문에 두 기간의 실제 길이가 달라요."],
+  [/^The same review ID was returned/, () => "같은 리뷰가 두 기간에 모두 들어 있어 비교할 수 없어요."],
+  [/^The period data source marked/, () => "두 기간의 수집 조건이 달라 비교할 수 없어요."],
+  [/^Period collection conditions differ: (.+)\.$/, (m) => `두 기간의 수집 조건이 달라요: ${m[1]}`],
+  [/^The before-period end does not match/, () => "이전 기간의 끝과 이후 기간의 시작이 이어지지 않아요."],
+  [/^The before and after periods have different/, () => "두 기간의 길이가 달라요."],
+  [/^Period boundaries are not valid/, () => "기간 경계의 시각 형식이 올바르지 않아요."],
+  [/^(\d+) review IDs occur in both/, (m) => `리뷰 ${m[1]}건이 두 기간에 모두 들어 있어요.`],
+  [/^A non-ready comparison must not/, () => "비교 준비가 안 된 결과라, 불만이 줄었다고 해석하면 안 돼요."],
+  [/^Observed changes are associations/, () => "기간 사이의 차이일 뿐이에요. 업데이트 때문에 바뀌었다고 단정할 수 없어요."],
 ];
 
 // ---------- helpers ----------
@@ -77,12 +169,30 @@ const pct = (x, digits = 0) => `${(x * 100).toFixed(digits)}%`;
 const width = (x) => `width:${Math.min(100, Math.max(0, x * 100))}%`;
 const signed = (x) => `${x > 0 ? "+" : ""}${x.toFixed(2)}`;
 const issueLabel = (type) => (ISSUES[type] || [type])[0];
+const genreLabels = (genres) => (genres || []).map((name) => GENRES[name] || name).join(" · ");
+const countOrUnknown = (x) => (x == null ? "확인 불가" : `${num(x)}건`);
+const dateTime = (iso) => new Date(iso).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+const shortageLabel = (reason) => SHORTAGE_REASONS[reason] || reason;
 const isBalanced = (metadata) => metadata?.sample_mode === "balanced" || metadata?.sampling?.mode === "balanced";
 
-// Steam's own recommendation split for reviews matching the collection filters (balanced mode only).
+// Steam's own recommendation split for reviews matching the collection filters; null when Steam's totals disagree.
 function steamPopulation(metadata) {
   const population = metadata?.sampling?.matching_population;
   return population?.positive_ratio != null && population.total ? population : null;
+}
+
+// A cached analysis keeps the age measured when it was stored, so the age is recomputed here.
+function staleDays(metadata) {
+  if (!metadata.collection_finished_at_utc) return null;
+  const age = Date.now() - new Date(metadata.collection_finished_at_utc).getTime();
+  return age >= STALE_AFTER_MS ? Math.floor(age / STALE_AFTER_MS) : null;
+}
+
+function freshnessNote(metadata) {
+  const days = staleDays(metadata);
+  if (days == null) return null;
+  return el("p", { class: "sample-note" },
+    `${dateTime(metadata.collection_finished_at_utc)}에 수집한 ${days}일 전 리뷰예요. 최신 리뷰로 보려면 ‘새로 수집’을 켜고 다시 분석해 주세요.`);
 }
 
 // Real Steam reviews can run to thousands of characters; show 4 lines and expand on click/Enter.
@@ -150,7 +260,7 @@ function formatDetail(detail) {
   return detail ? String(detail) : "";
 }
 
-async function request(path, options) {
+async function request(path, options, messages = {}) {
   let response;
   try {
     response = await fetch(path, options);
@@ -159,7 +269,16 @@ async function request(path, options) {
   }
   const body = await response.json().catch(() => ({}));
   if (response.ok) return body;
-  throw new ApiError(ERROR_TITLES[response.status] || `요청 실패 (${response.status})`, formatDetail(body.detail), response.status);
+  const [title, detail] = messages[response.status] || ERROR_MESSAGES[response.status] || [`요청 실패 (${response.status})`];
+  throw new ApiError(title, detail ?? formatDetail(body.detail), response.status);
+}
+
+function postJson(path, payload, messages) {
+  return request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }, messages);
 }
 
 async function checkHealth() {
@@ -180,19 +299,32 @@ async function checkHealth() {
 // ---------- screens and catalog ----------
 
 let catalog = [];
+let catalogUpdatedAt = "";
+let catalogFailed = false;
 const knownGames = new Map();
+const gameDetails = new Map();
+const chartStates = {};
+let chartQueue = Promise.resolve();
 let catalogTab = "popular";
 let genre = "전체";
 let activeAppId = null;
 let requestVersion = 0;
 let searchVersion = 0;
 
+function headerImageUrl(game) {
+  try {
+    const url = new URL(game.header_image);
+    if (url.protocol === "https:" && url.hostname.endsWith(".steamstatic.com")) return url.href;
+  } catch { /* no usable image URL: fall back to the fixed CDN path */ }
+  return `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`;
+}
+
 function gameImage(game) {
   const name = game.name || `App ID ${game.app_id}`;
   const placeholder = el("span", { class: "game-image-placeholder", "aria-hidden": "true" }, name);
   return el("div", { class: "game-image" }, placeholder,
     el("img", {
-      src: `https://cdn.akamai.steamstatic.com/steam/apps/${game.app_id}/header.jpg`,
+      src: headerImageUrl(game),
       loading: "lazy", alt: `${name} 게임 이미지`,
       onerror: (event) => { event.currentTarget.hidden = true; },
     }));
@@ -219,12 +351,14 @@ function buildScreens() {
             el("input", { id: "app-id", type: "number", min: "1", max: String(Number.MAX_SAFE_INTEGER),
               required: true, placeholder: "1091500" })),
           el("button", { type: "submit", class: "btn" }, "분석하러 가기"))),
-      el("section", { class: "section", "aria-label": "편집한 게임 목록" },
+      el("section", { class: "section", "aria-label": "게임 목록" },
         el("nav", { class: "catalog-tabs", "aria-label": "게임 목록 분류" },
-          [["popular", "최근 인기"], ["recent", "최근 출시"], ["genre", "장르별"]].map(([key, label]) =>
+          [["popular", "추천 게임"], ["top_sellers", CHARTS.top_sellers[0]], ["most_played", CHARTS.most_played[0]],
+            ["recent", "최근 출시"], ["genre", "장르별"]].map(([key, label]) =>
             el("button", { type: "button", class: "btn", "data-tab": key,
               "aria-pressed": String(key === catalogTab), onclick: () => {
                 catalogTab = key;
+                if (CHARTS[key] && !chartStates[key]) loadChart(key);
                 renderCatalog();
               } }, label))),
         el("p", { id: "catalog-note", class: "muted small", hidden: true }),
@@ -232,7 +366,10 @@ function buildScreens() {
         el("div", { id: "game-grid", class: "game-grid" }))),
     el("div", { id: "analysis-screen", class: "screen", hidden: true },
       el("div", { id: "game-header" }),
-      el("section", { class: "card panel", "aria-labelledby": "settings-title" },
+      el("nav", { class: "catalog-tabs", "aria-label": "분석 종류" },
+        el("a", { id: "analysis-link", class: "btn" }, "리뷰 분석"),
+        el("a", { id: "compare-link", class: "btn" }, "기간 비교")),
+      el("section", { id: "analysis-panel", class: "card panel", "aria-labelledby": "settings-title" },
         el("h2", { id: "settings-title", class: "panel-title" }, "분석 설정"),
         el("form", { id: "analyze-form", class: "analyze", onsubmit: analyze },
           el("label", { class: "field" }, "리뷰 수",
@@ -241,30 +378,63 @@ function buildScreens() {
             el("input", { id: "k", type: "number", min: "2", max: "50", value: "5", required: true })),
           el("label", { class: "field field-wide" }, "리뷰 고르는 방식",
             el("select", { id: "sample-mode", "aria-describedby": "sample-mode-help", onchange: showSampleModeHelp },
-              el("option", { value: "recent" }, "최신 리뷰 — 전체 반응 보기"),
-              el("option", { value: "balanced" }, "추천·비추천 반반 — 불만 찾기"))),
+              sampleModeOptions())),
           el("label", { class: "check" }, el("input", { id: "refresh", type: "checkbox" }), " 새로 수집"),
           el("button", { id: "analyze-btn", type: "submit", class: "btn btn-primary" }, "다시 분석")),
         el("p", { id: "sample-mode-help", class: "muted small" })),
+      comparePanel(),
       el("div", { id: "output", "aria-live": "polite" })));
   showSampleModeHelp();
+  limitReferenceDate();
+}
+
+function sampleModeOptions() {
+  return [
+    el("option", { value: "recent" }, "최신 리뷰 — 요즘 반응 보기"),
+    el("option", { value: "balanced" }, "추천·비추천 반반 — 불만 찾기"),
+  ];
 }
 
 async function loadCatalog() {
   try {
     const data = await request("games.json");
     catalog = data.games;
+    catalogUpdatedAt = data.updated_at;
+    catalogFailed = false;
     for (const game of catalog) {
       if (!knownGames.has(game.app_id)) knownGames.set(game.app_id, game);
     }
-    $("#catalog-note").hidden = true;
-    renderCatalog();
     if (activeAppId != null) renderGameHeader();
   } catch {
-    $("#catalog-note").textContent = "게임 목록을 불러오지 못했어요. 이름 검색이나 App ID로 게임을 열 수 있어요.";
-    $("#catalog-note").hidden = false;
-    $("#game-grid").replaceChildren(el("button", { type: "button", class: "btn", onclick: loadCatalog }, "목록 다시 불러오기"));
+    catalogFailed = true;
   }
+  renderCatalog();
+}
+
+// The server holds one file lock while it reads a chart, so charts are requested one at a time.
+function loadChart(type) {
+  chartStates[type] = { loading: true };
+  chartQueue = chartQueue.then(async () => {
+    try {
+      const data = await request(`/api/games/popular?type=${type}&limit=20`);
+      chartStates[type] = data.status === "unavailable" ? { failed: true } : { data };
+      for (const game of data.games) {
+        if (!knownGames.has(game.app_id)) knownGames.set(game.app_id, game);
+      }
+    } catch {
+      chartStates[type] = { failed: true };
+    }
+    if (catalogTab === type) renderCatalog();
+  });
+}
+
+function showCatalogNote(...content) {
+  $("#catalog-note").replaceChildren(...content);
+  $("#catalog-note").hidden = !content.length;
+}
+
+function retryButton(label, onclick) {
+  return el("button", { type: "button", class: "btn", onclick }, label);
 }
 
 function renderCatalog() {
@@ -273,6 +443,16 @@ function renderCatalog() {
   }
   const filters = $("#genre-filters");
   filters.hidden = catalogTab !== "genre";
+  if (CHARTS[catalogTab]) {
+    renderChart(catalogTab);
+    return;
+  }
+  if (catalogFailed) {
+    showCatalogNote("게임 목록을 불러오지 못했어요. 이름 검색이나 App ID로 게임을 열 수 있어요.");
+    $("#game-grid").replaceChildren(retryButton("목록 다시 불러오기", loadCatalog));
+    return;
+  }
+  showCatalogNote(...(catalogUpdatedAt ? [`직접 고른 게임 목록이에요 · ${catalogUpdatedAt} 기준`] : []));
   const genres = ["전체", ...new Set(catalog.flatMap((game) => game.genres))];
   filters.replaceChildren(...genres.map((label) => el("button", {
     type: "button", class: "btn genre-chip", "aria-pressed": String(label === genre),
@@ -282,22 +462,88 @@ function renderCatalog() {
     : catalogTab === "recent" ? [...catalog].sort((a, b) => b.release_date.localeCompare(a.release_date))
       : catalog.filter((game) => genre === "전체" || game.genres.includes(genre));
   $("#game-grid").replaceChildren(...games.map((game) =>
-    el("a", { class: "card game-card", href: `#/game/${game.app_id}` },
-      gameImage(game),
-      el("div", { class: "game-card-body" }, el("h3", {}, game.name),
-        el("p", { class: "muted small" }, `${game.genres.join(" · ")} · ${game.release_date.slice(0, 4)}년`)))));
+    gameCard(game, el("p", { class: "muted small" }, `${game.genres.join(" · ")} · ${game.release_date.slice(0, 4)}년`))));
+}
+
+function gameCard(game, ...body) {
+  return el("a", { class: "card game-card", href: `#/game/${game.app_id}` },
+    gameImage(game),
+    el("div", { class: "game-card-body" }, el("h3", {}, game.name), body));
+}
+
+function renderChart(type) {
+  const { loading, failed, data } = chartStates[type];
+  if (loading) {
+    showCatalogNote("Steam 순위를 불러오고 있어요. 처음에는 1분쯤 걸릴 수 있어요. 그동안 다른 목록을 봐도 돼요.");
+    $("#game-grid").replaceChildren(el("div", { class: "spinner", role: "status", "aria-label": "순위 불러오는 중" }));
+    return;
+  }
+  if (failed) {
+    showCatalogNote("Steam 순위를 불러오지 못했어요.");
+    $("#game-grid").replaceChildren(retryButton("순위 다시 불러오기", () => { loadChart(type); renderCatalog(); }));
+    return;
+  }
+  showCatalogNote(`${CHARTS[type][1]} · 출처 ${data.source} · ${dateTime(data.fetched_at_utc)} 기준`,
+    ...(data.status === "stale" ? [" · 갱신에 실패해서 이전 순위를 보여드려요 ",
+      retryButton("다시 불러오기", () => { loadChart(type); renderCatalog(); })] : []));
+  $("#game-grid").replaceChildren(...data.games.map((game) => chartCard(game)));
+}
+
+function chartCard(game) {
+  return gameCard(game,
+    el("p", { class: "chart-line" },
+      el("b", { class: "chart-rank" }, `${game.rank}위`),
+      game.game_type === "dlc" && el("span", { class: "tag" }, "DLC")),
+    el("p", { class: "muted small" }, [
+      genreLabels(game.genres),
+      game.release_date ? `${game.release_date.slice(0, 4)}년` : "출시일 정보 없음",
+    ].filter(Boolean).join(" · ")),
+    game.current_players != null && el("p", { class: "small" },
+      "현재 ", el("b", {}, `${num(game.current_players)}명`),
+      game.peak_today_players != null && ` · 오늘 최고 ${num(game.peak_today_players)}명`));
 }
 
 function currentGame() {
-  return knownGames.get(activeAppId) || { app_id: activeAppId, name: `App ID ${activeAppId}` };
+  const details = gameDetails.get(activeAppId);
+  return knownGames.get(activeAppId) || { app_id: activeAppId, name: details?.name || `App ID ${activeAppId}` };
+}
+
+// Details only decorate the header, so a failure leaves the basic header in place.
+async function loadGameDetails(appId) {
+  if (gameDetails.has(appId)) return;
+  try {
+    const details = await request(`/api/games/details/${appId}`);
+    if (details.metadata_status === "unavailable") return;
+    gameDetails.set(appId, details);
+    if (appId === activeAppId) renderGameHeader();
+  } catch { /* optional data */ }
+}
+
+function releaseText(details) {
+  const when = details.release_date || details.release_date_raw;
+  if (details.coming_soon) return when ? `출시 예정 ${when}` : "출시 예정";
+  return when ? `${when} 출시` : null;
+}
+
+function gameDetailLines(details) {
+  if (!details) return null;
+  const facts = [genreLabels(details.genres), releaseText(details), (details.developers || []).join(", ")]
+    .filter(Boolean).join(" · ");
+  return [
+    facts && el("p", { class: "muted" }, facts),
+    details.store_url?.startsWith("https://store.steampowered.com/") && el("p", { class: "small" },
+      el("a", { class: "store-link", href: details.store_url, target: "_blank", rel: "noopener noreferrer" }, "Steam 상점에서 보기")),
+  ];
 }
 
 function renderGameHeader() {
   const game = currentGame();
+  const details = gameDetails.get(activeAppId);
   $("#game-header").replaceChildren(
     el("a", { class: "back-link", href: "#/" }, "← 게임 목록으로"),
-    el("div", { class: "game-heading" }, gameImage(game),
-      el("div", {}, el("h2", {}, game.name), el("p", { class: "muted small" }, `App ID ${game.app_id}`))));
+    el("div", { class: "game-heading" }, gameImage({ ...game, header_image: details?.header_image || game.header_image }),
+      el("div", {}, el("h2", {}, game.name), el("p", { class: "muted small" }, `App ID ${game.app_id}`),
+        gameDetailLines(details))));
   if ($("#loading-game")) $("#loading-game").textContent = game.name;
   document.title = `${game.name} · Steam Review Insight`;
 }
@@ -306,22 +552,33 @@ function route() {
   ++requestVersion;
   ++searchVersion;
   clearInterval(timer);
-  lastResult = null;
+  lastRender = null;
   const dialog = $(".evidence-dialog");
   if (dialog) dialog.close();
-  const match = location.hash.match(/^#\/game\/([1-9]\d*)$/);
+  const match = location.hash.match(/^#\/game\/([1-9]\d*)(\/compare)?$/);
   activeAppId = match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
   $("#selection-screen").hidden = activeAppId != null;
   $("#analysis-screen").hidden = activeAppId == null;
   $("#analyze-btn").disabled = false;
+  $("#compare-btn").disabled = false;
   $("#output").replaceChildren();
   if (activeAppId != null) {
+    const comparing = Boolean(match[2]);
+    showGameSection("analysis", !comparing, `#/game/${activeAppId}`);
+    showGameSection("compare", comparing, `#/game/${activeAppId}/compare`);
     renderGameHeader();
-    analyze();
+    if (!comparing) analyze();
+    loadGameDetails(activeAppId);
   } else {
     document.title = "Steam Review Insight";
     if (location.hash !== "#/") history.replaceState(null, "", "#/");
   }
+}
+
+function showGameSection(name, active, href) {
+  $(`#${name}-panel`).hidden = !active;
+  $(`#${name}-link`).setAttribute("href", href);
+  $(`#${name}-link`).setAttribute("aria-current", active ? "page" : "false");
 }
 
 function showSampleModeHelp() {
@@ -339,7 +596,7 @@ async function searchGames(event) {
   list.hidden = false;
   list.replaceChildren(el("li", { class: "muted" }, "검색 중…"));
   try {
-    const { games } = await request(`/api/games/search?query=${encodeURIComponent(query)}`);
+    const { games } = await request(`/api/games/search?query=${encodeURIComponent(query)}`, undefined, SEARCH_MESSAGES);
     if (version !== searchVersion) return;
     list.replaceChildren(...(games.length ? games.map(gameOption)
       : [el("li", { class: "muted" }, "등록된 게임 중에 없어요. Steam 상점 주소의 App ID를 아래에 직접 넣어도 돼요.")]));
@@ -365,34 +622,21 @@ function selectGame(game) {
 // ---------- analyze ----------
 
 let timer;
-let lastResult = null;
+let lastRender = null;
 let mode = loadMode();
 
-async function analyze(event) {
-  event?.preventDefault();
-  if (activeAppId == null || !$("#analyze-form").reportValidity()) return;
+// Runs one request flow at a time; a newer run or a route change makes the older one stale.
+async function runTask(button, loading, task, retry) {
   const version = ++requestVersion;
   const hash = location.hash;
   const isCurrent = () => version === requestVersion && hash === location.hash;
-  const payload = {
-    app_id: activeAppId,
-    limit: Number($("#limit").value),
-    k: Number($("#k").value),
-    refresh: $("#refresh").checked,
-    sample_mode: $("#sample-mode").value,
-  };
-  const button = $("#analyze-btn");
   button.disabled = true;
-  showLoading();
+  showLoading(...loading);
   try {
-    const result = await request("/api/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (isCurrent()) renderResult(result);
+    const render = await task(isCurrent);
+    if (isCurrent()) render();
   } catch (error) {
-    if (isCurrent()) showError(error);
+    if (isCurrent()) showError(error, retry);
   } finally {
     if (isCurrent()) {
       clearInterval(timer);
@@ -401,8 +645,63 @@ async function analyze(event) {
   }
 }
 
-function showLoading() {
-  lastResult = null;
+function analyze(event) {
+  event?.preventDefault();
+  if (activeAppId == null || !$("#analyze-form").reportValidity()) return;
+  const payload = {
+    app_id: activeAppId,
+    limit: Number($("#limit").value),
+    k: Number($("#k").value),
+    refresh: $("#refresh").checked,
+    sample_mode: $("#sample-mode").value,
+  };
+  runTask($("#analyze-btn"), ["분석 요청 중", "분석을 요청하고 있어요.", "처음 받는 게임은 리뷰 1,000건에 20초쯤, 많으면 몇 분 걸려요"],
+    async (isCurrent) => {
+      const job = await followJob(payload, isCurrent);
+      return () => (job.status === "failed" ? showJobFailure(job.error) : renderResult(job.result));
+    }, analyze);
+}
+
+async function followJob(payload, isCurrent) {
+  const submitted = await postJson("/api/analyze/jobs", payload, SUBMIT_MESSAGES);
+  let job = submitted;
+  let failures = 0;
+  while (job.status !== "completed" && job.status !== "failed" && isCurrent()) {
+    showJobStatus(job.status, submitted.deduplicated);
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    if (!isCurrent()) break;
+    try {
+      job = await request(`/api/analyze/status/${submitted.job_id}`, undefined, POLL_MESSAGES);
+      failures = 0;
+    } catch (error) {
+      const temporary = !error.status || error.status >= 500;
+      if (!temporary || ++failures > MAX_FAILED_POLLS) throw error;
+    }
+  }
+  return job;
+}
+
+function showJobStatus(status, deduplicated) {
+  const running = status === "running";
+  $("#loading-title").textContent = running ? "분석 중" : "분석 대기 중";
+  $("#loading-text").textContent = [
+    running ? "Steam 리뷰를 모아서 분석하고 있어요." : "앞선 분석이 끝나면 시작해요.",
+    deduplicated && "이미 진행 중인 같은 분석을 이어서 보여드려요.",
+  ].filter(Boolean).join(" ");
+}
+
+function showJobFailure(error) {
+  if (error?.code === "analysis_error") {
+    lastRender = null;
+    $("#output").replaceChildren(shortageNotice("리뷰 수보다 군집 수(k)가 많아도 분석할 수 없어요. ‘자세히’에서 군집 수를 줄여 보세요."));
+    return;
+  }
+  const [title, detail] = JOB_ERRORS[error?.code] || JOB_ERRORS.internal_error;
+  showError(new ApiError(title, detail), analyze);
+}
+
+function showLoading(title, message, hint) {
+  lastRender = null;
   const seconds = el("span", { "aria-live": "off" }, "0");
   const started = Date.now();
   clearInterval(timer);
@@ -410,22 +709,21 @@ function showLoading() {
   $("#output").replaceChildren(
     el("div", { class: "card state" },
       el("div", { class: "spinner", "aria-hidden": "true" }),
-      el("h2", { class: "state-title" }, "분석 대기"),
+      el("h2", { id: "loading-title", class: "state-title" }, title),
       el("p", { id: "loading-game" }, currentGame().name),
-      el("p", {}, "Steam 리뷰를 모아서 분석하고 있어요."),
-      el("p", { class: "muted" }, seconds, "초 경과 · 처음 받는 게임은 리뷰 1,000건에 20초쯤, 많으면 몇 분 걸려요")));
+      el("p", { id: "loading-text" }, message),
+      el("p", { class: "muted" }, seconds, `초 경과 · ${hint}`)));
 }
 
-function showError(error) {
-  lastResult = null;
-  const shortage = error.status === 422 && /Input DataFrame is empty|Review count \(\d+\) is smaller than k \(\d+\)|No reviews to vectorize|vocabulary|no usable terms|terms remain|zero features/i.test(error.detail);
+function showError(error, retry) {
+  lastRender = null;
   $("#output").replaceChildren(
-    shortage ? shortageNotice(error.detail) : el("div", { class: "card state callout danger", role: "alert" },
-      el("h2", { class: "state-title" }, "분석 실패"),
+    el("div", { class: "card state callout danger", role: "alert" },
+      el("h2", { class: "state-title" }, "요청 실패"),
       el("p", { class: "callout-title" }, error.message),
       error.detail && el("pre", { class: "callout-detail" }, error.detail),
       el("div", { class: "state-actions" },
-        el("button", { type: "button", class: "btn btn-primary", onclick: () => analyze() }, "다시 시도"),
+        el("button", { type: "button", class: "btn btn-primary", onclick: () => retry() }, "다시 시도"),
         el("a", { class: "btn", href: "#/" }, "게임 목록으로"))));
 }
 
@@ -434,7 +732,7 @@ function shortageNotice(detail = "") {
     el("h2", { class: "state-title" }, "데이터 부족"),
     el("p", {}, "문제나 강점을 판단할 만큼 분석에 쓸 리뷰가 모이지 않았어요. 리뷰가 적거나 분석할 수 있는 단어가 부족할 수 있어요."),
     el("p", { class: "muted small" }, "리뷰 수를 늘리거나 추천·비추천 반반 모드로 다시 분석해 보세요. 다른 게임을 골라도 좋아요."),
-    detail && el("pre", { class: "callout-detail" }, detail),
+    detail && el("p", { class: "muted small" }, detail),
     el("div", { class: "state-actions" },
       el("button", { type: "button", class: "btn", disabled: Number($("#limit").value) >= 10000,
         onclick: () => {
@@ -447,6 +745,143 @@ function shortageNotice(detail = "") {
         analyze();
       } }, "추천·비추천 반반으로 분석"),
       el("a", { class: "btn", href: "#/" }, "다른 게임 고르기")));
+}
+
+// ---------- period comparison ----------
+
+function comparePanel() {
+  return el("section", { id: "compare-panel", class: "card panel", hidden: true, "aria-labelledby": "compare-title" },
+    el("h2", { id: "compare-title", class: "panel-title" }, "기간 비교 설정"),
+    el("p", { class: "muted small" }, "기준일 앞뒤로 같은 길이의 기간을 잡아 불만이 어떻게 달라졌는지 봐요. 기준일은 이후 기간에 들어가요."),
+    el("form", { id: "compare-form", class: "compare-form", onsubmit: compare },
+      el("label", { class: "field" }, "기준일 (한국 시간)",
+        el("input", { id: "reference-date", type: "date", required: true })),
+      el("label", { class: "field" }, "기간 길이",
+        el("select", { id: "window-days", onchange: limitReferenceDate },
+          [7, 14, 30].map((days) => el("option", { value: days }, `앞뒤 ${days}일씩`)))),
+      el("label", { class: "field" }, "기간마다 리뷰 수",
+        el("input", { id: "period-limit", type: "number", min: "2", max: "10000", value: "500", required: true })),
+      el("label", { class: "field" }, "리뷰 고르는 방식", el("select", { id: "compare-mode" }, sampleModeOptions())),
+      el("label", { class: "check" }, el("input", { id: "compare-refresh", type: "checkbox" }), " 새로 수집"),
+      el("button", { id: "compare-btn", type: "submit", class: "btn btn-primary" }, "기간 비교")));
+}
+
+function seoulDate(date) {
+  return date.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }); // sv-SE formats as YYYY-MM-DD
+}
+
+// The after period must have ended, so the latest usable reference date depends on the window length.
+function limitReferenceDate() {
+  const input = $("#reference-date");
+  const latest = new Date(Date.now() - Number($("#window-days").value) * 24 * 60 * 60 * 1000);
+  input.max = seoulDate(latest);
+  if (!input.value || input.value > input.max) input.value = input.max;
+}
+
+function compare(event) {
+  event?.preventDefault();
+  if (activeAppId == null || !$("#compare-form").reportValidity()) return;
+  const payload = {
+    app_id: activeAppId,
+    reference_date: $("#reference-date").value,
+    window_days: Number($("#window-days").value),
+    limit_per_period: Number($("#period-limit").value),
+    sample_mode: $("#compare-mode").value,
+    refresh: $("#compare-refresh").checked,
+  };
+  runTask($("#compare-btn"), ["기간 비교 중", "두 기간의 리뷰를 모아서 비교하고 있어요.", "처음 비교하는 기간은 수십 초 걸릴 수 있어요"],
+    async () => {
+      const result = await postJson("/api/analysis/compare-periods", payload, COMPARE_MESSAGES);
+      return () => renderComparison(result);
+    }, compare);
+}
+
+function comparisonVerdict({ status, comparison_ready: ready }) {
+  if (ready && status === "complete") return ["비교할 수 있어요", "두 기간 모두 목표만큼 리뷰를 모았어요."];
+  if (ready) return ["제한적으로 비교할 수 있어요", "목표보다 리뷰가 적지만 최소 기준은 넘었어요. 참고용으로 봐 주세요."];
+  return {
+    insufficient_data: ["비교할 수 없어요", "리뷰가 최소 기준보다 적어요."],
+    partial: ["비교할 수 없어요", "수집이 끝까지 되지 않았거나 두 기간의 조건이 맞지 않아요."],
+    period_incomplete: ["아직 비교할 수 없어요", "비교 기간이 끝나지 않았어요."],
+    empty: ["비교할 수 없어요", "두 기간 모두 쓸 수 있는 리뷰가 없어요."],
+    failed: ["비교할 수 없어요", "두 기간의 리뷰를 가져오지 못했어요."],
+  }[status] || ["비교할 수 없어요", "비교 조건을 만족하지 못했어요."];
+}
+
+function renderComparison(result) {
+  lastRender = () => renderComparison(result);
+  const ready = result.comparison_ready;
+  const [title, reason] = comparisonVerdict(result);
+  const timeZone = result.conditions.timezone || "Asia/Seoul";
+  $("#output").replaceChildren(...[
+    el("section", { class: ready && result.status === "complete" ? "card" : "card callout warn", role: "status" },
+      el("h2", { class: "state-title" }, title), el("p", {}, reason)),
+    el("div", { class: "grid-2" },
+      periodCard("이전 기간", result.before, timeZone, ready), periodCard("이후 기간", result.after, timeZone, ready)),
+    issueChangeSection(result.issue_comparisons, ready),
+    warningsSection(result.limitations),
+  ].filter(Boolean));
+}
+
+function periodRange(period, timeZone) {
+  const start = period.requested_period_start_utc;
+  const end = period.requested_period_end_exclusive_utc;
+  if (!start || !end) return "기간 확인 불가";
+  const day = (time) => new Date(time).toLocaleDateString("ko-KR", { timeZone, dateStyle: "medium" });
+  return `${day(start)} ~ ${day(new Date(end).getTime() - 1)}`;
+}
+
+function periodCard(title, period, timeZone, ready) {
+  const complaints = `${num(period.complaint_review_count)}건`;
+  return el("section", { class: "card period-card" },
+    el("h3", {}, title),
+    el("p", { class: "muted" }, periodRange(period, timeZone)),
+    el("div", { class: "kpis" },
+      kpi("분석한 리뷰", `${num(period.review_count)}건`, PERIOD_STATUS[period.status] || period.status),
+      ready
+        ? kpi("불만 리뷰", period.complaint_review_ratio == null ? "–" : pct(period.complaint_review_ratio, 1), complaints)
+        : kpi("불만 리뷰", complaints)),
+    period.shortage_reason && el("p", { class: "muted small" }, shortageLabel(period.shortage_reason)));
+}
+
+function issueChangeSection(items, ready) {
+  return el("section", { class: "section" },
+    sectionHead("불만 유형별 변화", ready
+      ? "비율은 각 기간의 전체 분석 리뷰 기준이에요 · 한 리뷰에 여러 유형이 붙을 수 있어요"
+      : "비교할 수 없는 상태라 건수만 참고용으로 보여드려요"),
+    items.length
+      ? el("div", { class: "card table-scroll" }, el("table", { class: "compare-table" },
+        el("thead", {}, el("tr", {},
+          ["불만 유형", "이전", "이후", ready && "변화"].filter(Boolean).map((label) => el("th", { scope: "col" }, label)))),
+        el("tbody", {}, items.map((item) => issueChangeRow(item, ready)))))
+      : el("p", { class: "card muted" }, "두 기간에서 찾은 불만 유형이 없어요."));
+}
+
+function issueChangeRow(item, ready) {
+  return el("tr", {},
+    el("th", { scope: "row" }, issueChip(item.issue_type)),
+    periodCell(item.before, ready),
+    periodCell(item.after, ready),
+    ready && changeCell(item));
+}
+
+function periodCell(period, ready) {
+  const count = `${num(period.review_count)}건`;
+  return el("td", {},
+    el("b", {}, ready ? (period.review_ratio == null ? "–" : pct(period.review_ratio, 1)) : count),
+    ready && el("span", { class: "muted small" }, count),
+    mode === "detail" && el("span", { class: "muted small" },
+      `추천 ${num(period.recommended_review_count)} · 비추천 ${num(period.not_recommended_review_count)}`));
+}
+
+function changeCell(item) {
+  const points = item.review_ratio_percentage_point_change;
+  if (points == null) return el("td", {}, "–");
+  if (points === 0) return el("td", {}, "변화 없음");
+  const relative = item.relative_review_ratio_change;
+  return el("td", {},
+    el("b", { class: points > 0 ? "change-up" : "change-down" }, `${points > 0 ? "▲" : "▼"} ${Math.abs(points).toFixed(1)}%p`),
+    el("span", { class: "muted small" }, relative == null ? "–" : `이전 대비 ${relative > 0 ? "+" : ""}${pct(relative)}`));
 }
 
 // ---------- view mode ----------
@@ -466,11 +901,11 @@ function setMode(next) {
   for (const button of document.querySelectorAll(".mode-switch button")) {
     button.setAttribute("aria-checked", String(button.dataset.mode === next));
   }
-  if (lastResult) renderResult(lastResult);
+  lastRender?.();
 }
 
 function renderResult(result) {
-  lastResult = result;
+  lastRender = () => renderResult(result);
   if (result.game.name) knownGames.set(activeAppId, { ...currentGame(), name: result.game.name });
   renderGameHeader();
   const insufficient = !result.priorities.some((p) => p.issue_type !== OTHER && p.sufficient_evidence)
@@ -497,8 +932,9 @@ function simpleView({ game, summary, priorities, positive_aspects, metadata }) {
   const complaints = named.filter((p) => p.sufficient_evidence).slice(0, 3);
   const praised = positive_aspects.filter((a) => a.sufficient_evidence).slice(0, 3);
   return [
-    isBalanced(metadata) ? balancedVerdictCard(game, summary, metadata) : verdictCard(game, summary),
-    complaintSection(complaints, summary.negative_ratio, named.filter((p) => p.sufficient_evidence)),
+    isBalanced(metadata) ? balancedVerdictCard(game, summary, metadata) : verdictCard(game, summary, metadata),
+    freshnessNote(metadata),
+    complaintSection(complaints),
     praiseSection(praised),
     simpleThinEvidenceSection(named.filter((p) => !p.sufficient_evidence),
       positive_aspects.filter((a) => !a.sufficient_evidence), minReviews),
@@ -507,8 +943,10 @@ function simpleView({ game, summary, priorities, positive_aspects, metadata }) {
   ].filter(Boolean);
 }
 
-function verdictCard(game, summary) {
+function verdictCard(game, summary, metadata) {
   const total = summary.review_count;
+  const population = steamPopulation(metadata);
+  const sample = metadata.sampling?.sampling_method_known === false ? "저장된 리뷰" : "최근 리뷰";
   const up = Math.round(summary.positive_ratio * total);
   const [label, tone] = verdict(summary.positive_ratio);
   return el("section", { class: "card verdict" },
@@ -516,11 +954,14 @@ function verdictCard(game, summary) {
       el("h2", {}, game.name ?? "이 게임"),
       el("span", { class: `badge badge-${tone}` }, label)),
     el("p", { class: "verdict-line" },
-      `리뷰 ${num(total)}건 중 `, el("b", {}, `${num(up)}건(${pct(summary.positive_ratio)})`), "이 이 게임을 추천했어요."),
+      `${sample} ${num(total)}건 중 `, el("b", {}, `${num(up)}건(${pct(summary.positive_ratio)})`), "이 이 게임을 추천했어요."),
     stackedBar([
       { label: "추천", value: up, tone: "good" },
       { label: "비추천", value: total - up, tone: "bad" },
-    ]));
+    ]),
+    el("p", { class: "muted small" }, population
+      ? `같은 조건의 Steam 리뷰 ${num(population.total)}건 전체로는 ${pct(population.positive_ratio, 1)}가 추천했어요.`
+      : `${sample}만 본 결과라 Steam 전체 추천 비율과 다를 수 있어요.`));
 }
 
 // In balanced mode the sample is 50:50 by design, so the verdict must come from Steam's own totals.
@@ -545,22 +986,29 @@ function balancedVerdictCard(game, summary, metadata) {
       `불만을 잘 찾으려고 추천·비추천 리뷰를 반반씩(${num(summary.review_count)}건) 골라 분석했어요. 아래 내용은 이 리뷰들 기준이에요.`));
 }
 
-function complaintSection(items, sampleNegative, ranked) {
+function complaintSection(items) {
   return el("section", { class: "section" },
     sectionHead(items.length === 3 ? "개선할 문제 TOP 3" : "개선할 문제", "많이 나오고 평가도 나쁜 문제부터 보여드려요"),
     items.length
-      ? el("ol", { class: "complaints" }, items.map((p, i) => complaintCard(p, i + 1, sampleNegative, ranked)))
+      ? el("ol", { class: "complaints" }, items.map((p) => complaintCard(p)))
       : el("p", { class: "card muted" }, "순위를 매길 만큼 리뷰가 모인 문제가 없어요."));
 }
 
-function complaintReason(item, sampleNegative, ranked) {
-  const lift = (item.negative_ratio - sampleNegative) * 100;
-  const comparison = `언급 리뷰의 비추천 ${pct(item.negative_ratio, 1)} · 전체 분석 표본 ${pct(sampleNegative, 1)}`;
-  if (lift > 0) {
-    return `${comparison}보다 ${lift < 0.1 ? "0.1%p 미만" : `${lift.toFixed(1)}%p`} 높아요.`;
-  }
-  const frequencyRank = 1 + ranked.filter((p) => p.review_count > item.review_count).length;
-  return `${comparison} · 순위에 오른 불만 중 언급 수 ${frequencyRank}위예요.`;
+function marginText(margin) {
+  return margin < 0.0005 ? "다음 순위와 점수가 거의 같아요." : `다음 순위보다 ${margin.toFixed(3)} 높아요.`;
+}
+
+// Explains the score the rank is based on; a high raw ratio from a few reviews is pulled toward the sample average.
+function complaintReason(p) {
+  const { leading_contribution: lead, next_ranked: next } = p.ranking_reason;
+  const observed = pct(p.negative_ratio, 1);
+  const adjusted = pct(p.score_basis.adjusted_negative_review_ratio, 1);
+  return [
+    `점수 ${p.priority_score.toFixed(3)} (가장 크게 작용한 요소: ${SCORE_PARTS[lead.component]}).`,
+    next && marginText(next.score_margin),
+    observed === adjusted ? `언급 리뷰의 비추천은 ${observed}예요.`
+      : `언급 리뷰의 비추천은 ${observed}인데, 리뷰 ${num(p.review_count)}건이라는 표본 크기를 반영해 ${adjusted}로 계산했어요.`,
+  ].filter(Boolean).join(" ");
 }
 
 function topReviewFacts(item) {
@@ -569,13 +1017,13 @@ function topReviewFacts(item) {
     " · 비율 ", el("b", {}, pct(item.review_ratio)), " (분석 리뷰 기준)");
 }
 
-function complaintCard(p, rank, sampleNegative, ranked) {
+function complaintCard(p) {
   const [label, , icon] = ISSUES[p.issue_type] || [p.issue_type, "other", "📝"];
   return el("li", { class: "card complaint" },
     el("span", { class: "complaint-icon", "aria-hidden": "true" }, icon),
-    el("h3", {}, el("span", { class: "complaint-rank" }, `${rank}위`), label),
+    el("h3", {}, el("span", { class: "complaint-rank" }, `${p.priority_rank}위`), label),
     topReviewFacts(p),
-    el("p", { class: "selection-reason" }, "선정 이유 · ", complaintReason(p, sampleNegative, ranked)),
+    el("p", { class: "selection-reason" }, "선정 이유 · ", complaintReason(p)),
     evidenceButton(label, p.representative_reviews));
 }
 
@@ -643,25 +1091,27 @@ function detailView(result) {
   const minReviews = result.metadata.config.min_priority_reviews;
   return [
     resultHeader(result),
+    freshnessNote(result.metadata),
     kpis(result, top),
     el("div", { class: "grid-2" }, recommendCard(result), sentimentCard(result)),
     prioritySection(result.priorities.filter((p) => p.sufficient_evidence), minReviews),
     thinEvidenceSection(result.priorities.filter((p) => !p.sufficient_evidence), minReviews),
     positiveSection(result.positive_aspects, minReviews),
     clusterSection(result.clusters, result.summary.review_count),
+    dataQualitySection(result.metadata),
     warningsSection(isBalanced(result.metadata) ? [BALANCED_NOTE, ...result.warnings] : result.warnings),
     configSection(result.metadata.config),
   ].filter(Boolean);
 }
 
 function resultHeader({ game, metadata }) {
-  const when = new Date(metadata.analyzed_at_utc).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+  const collected = metadata.collection_finished_at_utc;
   const meta = [
     game.app_id != null && `App ID ${game.app_id}`,
-    `분석 ${when}`,
-    isBalanced(metadata) ? "표본 추천·비추천 반반" : "표본 최신 리뷰",
     `데이터 ${metadata.data_source}`,
-    metadata.cache_used ? "캐시 사용" : "새로 수집",
+    isBalanced(metadata) ? "표본 추천·비추천 반반" : "표본 최신 리뷰",
+    `수집 ${collected ? dateTime(collected) : "시각 확인 불가"} (${metadata.cache_used ? "저장된 리뷰 사용" : "새로 수집"})`,
+    `분석 ${dateTime(metadata.analyzed_at_utc)} (${metadata.analysis_cache_hit ? "저장된 결과 사용" : "새로 계산"})`,
   ].filter(Boolean).join(" · ");
   return el("div", { class: "result-head" }, el("h2", {}, game.name ?? "이름 없는 게임"), el("p", { class: "muted" }, meta));
 }
@@ -681,10 +1131,11 @@ function kpis({ summary, sentiment, clustering, metadata }, top) {
     isBalanced(metadata)
       ? kpi("Steam 전체 추천", population ? pct(population.positive_ratio, 1) : "-",
         `표본은 반반으로 맞춤 (${pct(summary.positive_ratio, 1)})`)
-      : kpi("Steam 추천", pct(summary.positive_ratio, 1), `비추천 ${pct(summary.negative_ratio, 1)}`),
+      : kpi("표본 추천", pct(summary.positive_ratio, 1),
+        population ? `Steam 전체 ${pct(population.positive_ratio, 1)}` : `비추천 ${pct(summary.negative_ratio, 1)}`),
     kpi("글 감성 평균", signed(sentiment.average_compound), "-1 부정 ~ +1 긍정"),
     kpi("1순위 개선 과제", top ? issueLabel(top.issue_type) : "없음",
-      top && `점수 ${top.priority_score.toFixed(2)} · 리뷰 ${num(top.review_count)}건`, "accent"),
+      top && `점수 ${top.priority_score.toFixed(3)} · 리뷰 ${num(top.review_count)}건`, "accent"),
     kpi("군집", `${clustering.formed_clusters}개`,
       `분리도 ${silhouette == null ? "-" : silhouette.toFixed(2)} · ${separation(silhouette)}`),
   );
@@ -710,16 +1161,12 @@ function recommendCard({ summary, metadata }) {
     { label: "추천", value: Math.round(summary.positive_ratio * n), tone: "good" },
     { label: "비추천", value: Math.round(summary.negative_ratio * n), tone: "bad" },
   ]);
-  if (!isBalanced(metadata)) {
-    return el("section", { class: "card" },
-      el("h3", {}, "Steam 추천 여부"),
-      el("p", { class: "muted small" }, "리뷰 작성자가 직접 고른 추천 / 비추천"),
-      sampleBar);
-  }
   const population = steamPopulation(metadata);
   return el("section", { class: "card" },
     el("h3", {}, "Steam 추천 여부"),
-    el("p", { class: "muted small" }, "분석 표본은 추천·비추천을 반반 골라 만든 값이에요"),
+    el("p", { class: "muted small" }, isBalanced(metadata)
+      ? "분석 표본은 추천·비추천을 반반 골라 만든 값이에요"
+      : "리뷰 작성자가 직접 고른 추천 / 비추천"),
     population && [
       el("p", { class: "bar-label" }, `Steam 전체 (${num(population.total)}건)`),
       stackedBar([
@@ -750,14 +1197,14 @@ function prioritySection(items, minReviews) {
   const weights = items[0]?.score_basis.weights;
   // Unclassified reviews are not actionable, so they always go last.
   const ordered = [...items.filter((p) => p.issue_type !== OTHER), ...items.filter((p) => p.issue_type === OTHER)];
-  let rank = 0;
   return el("section", { class: "section" },
     sectionHead("개선 우선순위", [
-      weights && `점수 = ${weights.frequency} × 언급 빈도 + ${weights.negative_ratio} × 비추천 비율 + ${weights.negative_severity} × 부정 강도`,
+      weights && `점수 = ${weights.frequency} × 언급 빈도 + ${weights.negative_ratio} × 보정 비추천 비율 + ${weights.negative_severity} × 보정 부정 강도`,
+      "리뷰가 적은 문제는 비추천 비율과 부정 강도를 전체 표본 평균 쪽으로 보정해요",
       `리뷰 ${minReviews}건 이상에서 나온 문제만 순위를 매겨요`,
     ].filter(Boolean).join(" · ")),
     ordered.length
-      ? el("ol", { class: "priority-list" }, ordered.map((p) => priorityRow(p, p.issue_type === OTHER ? null : ++rank)))
+      ? el("ol", { class: "priority-list" }, ordered.map((p) => priorityRow(p)))
       : el("p", { class: "muted" }, "순위를 매길 만큼 리뷰가 모인 문제가 없어요."));
 }
 
@@ -766,34 +1213,41 @@ function thinEvidenceSection(items, minReviews) {
   if (!items.length) return null;
   return el("section", { class: "section" },
     sectionHead("근거 리뷰 부족", `리뷰 ${minReviews}건 미만에서만 나온 문제라 점수가 높아도 순위에서 뺐어요 · 참고용`),
-    el("ol", { class: "priority-list" }, items.map((p) => priorityRow(p, null))));
+    el("ol", { class: "priority-list" }, items.map((p) => priorityRow(p))));
 }
 
-function priorityRow(p, rank) {
+function priorityRow(p) {
   const basis = p.score_basis;
-  const unranked = rank == null;
+  const unranked = p.priority_rank == null;
   return el("li", { class: unranked ? "priority card is-other" : "priority card" },
     el("details", {},
       el("summary", {},
-        el("span", { class: "rank" }, unranked ? "–" : rank),
+        el("span", { class: "rank" }, unranked ? "–" : p.priority_rank),
         el("div", { class: "priority-main" },
           el("div", { class: "priority-title" },
             issueChip(p.issue_type),
+            !unranked && p.legacy_rank !== p.priority_rank && el("span", { class: "muted small" }, `보정 전 ${p.legacy_rank}위`),
             p.issue_type === OTHER && el("span", { class: "muted small" }, "불만이지만 정해진 유형에 맞지 않는 리뷰 · 참고용")),
           el("div", { class: "meter" }, el("span", { class: "meter-fill", style: width(p.priority_score) }))),
-        el("b", { class: "score" }, p.priority_score.toFixed(2)),
+        el("b", { class: "score" }, p.priority_score.toFixed(3)),
         el("ul", { class: "facts" },
           el("li", {}, "리뷰 ", el("b", {}, `${num(p.review_count)}건`), ` (${pct(p.review_ratio)})`),
-          el("li", {}, "비추천 ", el("b", {}, pct(p.negative_ratio))),
-          el("li", {}, "부정 강도 ", el("b", {}, p.negative_sentiment_severity.toFixed(2))),
+          el("li", {}, "관측 비추천 ", el("b", {}, pct(p.negative_ratio))),
+          el("li", {}, "관측 부정 강도 ", el("b", {}, p.negative_sentiment_severity.toFixed(2))),
           el("li", { class: "more" }, "점수 구성·리뷰"))),
       el("div", { class: "details-body" },
         el("div", {},
           el("h4", {}, "점수 구성"),
           el("div", { class: "breakdown" },
-            scorePart("언급 빈도", basis.frequency_score, basis.weights.frequency),
-            scorePart("비추천 비율", basis.negative_review_ratio, basis.weights.negative_ratio),
-            scorePart("부정 강도", basis.negative_sentiment_severity, basis.weights.negative_severity))),
+            scorePart("frequency", basis.frequency_score, basis),
+            scorePart("negative_ratio", basis.adjusted_negative_review_ratio, basis,
+              [pct(basis.raw_negative_review_ratio, 1), pct(basis.adjusted_negative_review_ratio, 1)]),
+            scorePart("negative_severity", basis.adjusted_negative_sentiment_severity, basis,
+              [basis.raw_negative_sentiment_severity.toFixed(3), basis.adjusted_negative_sentiment_severity.toFixed(3)]),
+            el("div", { class: "part part-total" }, el("b", {}, "합계"),
+              el("span", { class: "muted small" }, "반올림 때문에 끝자리가 다를 수 있어요"),
+              el("span", { class: "part-calc" }, p.priority_score.toFixed(3)))),
+          p.ranking_reason.next_ranked && el("p", { class: "muted small" }, marginText(p.ranking_reason.next_ranked.score_margin))),
         reviewQuotes("가장 부정적인 리뷰", p.representative_reviews))));
 }
 
@@ -832,11 +1286,13 @@ function positiveRow(a, rank) {
       el("div", { class: "details-body" }, reviewQuotes("글 감성이 가장 긍정적인 리뷰", a.representative_reviews))));
 }
 
-function scorePart(label, value, weight) {
+function scorePart(component, value, basis, [observed, adjusted] = []) {
   return el("div", { class: "part" },
-    el("span", {}, label),
+    el("span", {}, SCORE_PARTS[component]),
     el("div", { class: "meter thin" }, el("span", { class: "meter-fill", style: width(value) })),
-    el("span", { class: "part-calc" }, `${value.toFixed(2)} × ${weight} = ${(value * weight).toFixed(2)}`));
+    el("span", { class: "part-calc" },
+      `${value.toFixed(3)} × ${basis.weights[component]} = ${basis.weighted_contributions[component].toFixed(3)}`),
+    observed !== adjusted && el("span", { class: "part-note muted small" }, `관측 ${observed} → 보정 ${adjusted}`));
 }
 
 function reviewQuotes(title, reviews) {
@@ -891,9 +1347,46 @@ function clusterCard(c, total) {
       c.complaint_ratio != null && el("div", {},
         el("span", { class: "muted small" }, "불만 탐지 리뷰"),
         el("b", {}, `${num(c.complaint_review_count)}건 · ${pct(c.complaint_ratio)}`))),
+    clusterIssues(c.issue_review_counts),
     el("details", { class: "cluster-reviews" },
       el("summary", {}, `대표 리뷰 ${c.representative_reviews.length}개`),
       reviewQuotes(null, c.representative_reviews)));
+}
+
+function clusterIssues(counts) {
+  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return null;
+  return el("div", { class: "tags", "aria-label": "이 군집의 불만 유형" },
+    entries.map(([type, count]) => el("span", { class: "tag" }, `${issueLabel(type)} ${num(count)}건`)));
+}
+
+function reviewPeriodText(period) {
+  if (!period?.actual_start_utc || !period.actual_end_utc) return "확인하지 못했어요";
+  return `${dateTime(period.actual_start_utc)} ~ ${dateTime(period.actual_end_utc)}`;
+}
+
+function dataQualitySection(metadata) {
+  const quality = metadata.data_quality || {};
+  const population = steamPopulation(metadata);
+  const excluded = Object.entries(quality.preprocessing_excluded_by_reason || {});
+  const row = (label, value) => el("li", {}, el("span", { class: "muted" }, label), el("span", {}, value));
+  return el("section", { class: "section" },
+    sectionHead("데이터 품질", "수집부터 분석까지 리뷰가 몇 건 남았는지 보여드려요"),
+    el("div", { class: "kpis" },
+      kpi("요청한 리뷰", countOrUnknown(quality.requested_review_count)),
+      kpi("Steam에서 받은 리뷰", countOrUnknown(quality.raw_received_count)),
+      kpi("제외한 리뷰", countOrUnknown(quality.excluded_total_count)),
+      kpi("분석한 리뷰", countOrUnknown(quality.analyzed_review_count))),
+    el("ul", { class: "card quality-list" },
+      row("Steam 전체 추천", population
+        ? `${pct(population.positive_ratio, 1)} (${num(population.positive)} / ${num(population.total)}건)` : "확인하지 못했어요"),
+      row("리뷰 작성 기간", reviewPeriodText(metadata.review_period)),
+      excluded.length > 0 && row("정제에서 제외", excluded.map(([reason, count]) =>
+        `${EXCLUSION_REASONS[reason] || reason} ${num(count)}건`).join(" · ")),
+      quality.filter_mismatch_count > 0 && row("추천 조건과 달라 제외", `${num(quality.filter_mismatch_count)}건`),
+      quality.analysis_limit_excluded_count > 0 && row("요청 수를 넘어 제외", `${num(quality.analysis_limit_excluded_count)}건`),
+      metadata.shortage_reason && row("부족 사유", shortageLabel(metadata.shortage_reason)),
+      row("건수 검산", quality.accounting_verified ? "맞아요" : "확인하지 못했어요")));
 }
 
 function warningsSection(warnings) {
