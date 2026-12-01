@@ -36,6 +36,18 @@ def test_search_and_analyze(reviews_df):
         assert response.status_code == 200, response.text
         assert response.json()["metadata"]["cache_used"] is True
         assert isinstance(response.json()["positive_aspects"], list)
+        cluster = response.json()["clusters"][0]
+        assert {"issue_type", "label_kind", "dominant_issue_type", "representative_label"} <= cluster.keys()
+        priority = response.json()["priorities"][0]
+        assert {"negative_ratio", "negative_sentiment_severity", "priority_score",
+                "legacy_priority_score", "scoring_version", "legacy_rank", "priority_rank",
+                "ranking_reason"} <= priority.keys()
+        assert {"baseline_negative_review_ratio", "baseline_negative_sentiment_severity",
+                "raw_negative_review_ratio", "raw_negative_sentiment_severity", "prior_strength",
+                "adjusted_negative_review_ratio", "adjusted_negative_sentiment_severity",
+                "weighted_contributions"} <= priority["score_basis"].keys()
+        assert priority["score_basis"]["negative_review_ratio"] == priority["negative_ratio"]
+        assert priority["score_basis"]["negative_sentiment_severity"] == priority["negative_sentiment_severity"]
 
 
 def test_analyze_accepts_balanced_sample_mode(reviews_df):
@@ -47,6 +59,17 @@ def test_analyze_accepts_balanced_sample_mode(reviews_df):
     assert response.status_code == 200, response.text
     assert response.json()["metadata"]["sample_mode"] == "balanced"
     assert response.json()["metadata"]["sampling"]["is_population_representative"] is False
+    priority = response.json()["priorities"][0]
+    assert priority["score_basis"]["baseline_negative_review_ratio"] == response.json()["summary"]["negative_ratio"]
+    assert response.json()["metadata"]["config"]["priority_prior_strength"] == 20.0
+
+
+def test_recent_priority_baseline_uses_analyzed_sample(reviews_df):
+    with TestClient(create_app(MockAdapter(reviews_df))) as client:
+        payload = client.post("/api/analyze", json={"app_id": 999, "limit": 12, "k": 4}).json()
+
+    assert payload["metadata"]["sample_mode"] == "recent"
+    assert payload["priorities"][0]["score_basis"]["baseline_negative_review_ratio"] == payload["summary"]["negative_ratio"]
 
 
 def test_invalid_app_id():
@@ -58,7 +81,7 @@ def test_unconnected_adapter_and_status():
     with TestClient(create_app(UnavailableDataAdapter())) as client:
         assert client.get("/api/games/search", params={"query": "game"}).status_code == 503
         assert client.post("/api/analyze", json={"app_id": 10}).status_code == 503
-        assert client.get("/api/analyze/status/not-real").status_code == 501
+        assert client.get("/api/analyze/status/not-real").status_code == 404
 
 
 def test_frontend_served_without_shadowing_api():
