@@ -21,6 +21,8 @@ htmlcov/
 /data/analysis_cache/
 /data/catalog.local.json
 /data/catalog.steam.json
+/data/game_details/
+/data/rankings/
 /reports/
 *.csv
 !tests/data_pipeline/fixtures/*.csv
