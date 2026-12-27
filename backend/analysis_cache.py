@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import pandas as pd
 
-ANALYSIS_ALGORITHM_VERSION = "analysis-a1-a2-a3-v1"
+ANALYSIS_ALGORITHM_VERSION = "analysis-a1-a2-a3-v2"
 ANALYSIS_RESULT_SCHEMA_VERSION = "1"
 ANALYSIS_CACHE_FORMAT_VERSION = 1
 DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60

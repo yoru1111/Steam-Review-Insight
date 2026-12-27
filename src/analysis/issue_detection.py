@@ -9,7 +9,7 @@ ISSUE_KEYWORDS: dict[str, set[str]] = {
     "Bugs / Crashes": {"bug", "bugs", "crash", "crashes", "error", "broken", "glitch", "freeze"},
     "Performance / Optimization": {"fps", "lag", "stutter", "performance", "optimization", "slow", "frame", "frames"},
     "Game Balance": {"balance", "balanced", "unbalanced", "overpowered", "underpowered", "nerf", "buff", "difficulty"},
-    "Gameplay": {"gameplay", "combat", "movement", "controls", "mission", "quest", "boring", "repetitive"},
+    "Gameplay": {"gameplay", "gunplay", "combat", "movement", "controls", "mission", "quest", "boring", "repetitive"},
     "UI / Usability": {"ui", "interface", "menu", "menus", "inventory", "usability", "font", "navigation"},
     "Monetization": {"dlc", "microtransaction", "microtransactions", "paywall", "price", "expensive", "cash", "store"},
     "Story / Narrative": {"story", "plot", "narrative", "writing", "ending"},
@@ -35,14 +35,14 @@ CONTRAST_OR_BOUNDARY = re.compile(
 NEGATED_PROBLEM = re.compile(
     r"\b(?:no|never|without|(?:have|has|had|do|does|did|is|are|was|were)n['’]?t)\b"
     r"(?:\W+\w+){0,4}\W+"
-    r"(?:bugs?|crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitches?|errors?|issues?|problems?|"
-    r"lag(?:ging)?|stutters?|low\s+fps|broken)\b",
+    r"(?:bugs?|crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitch(?:es|y)?|errors?|issues?|problems?|"
+    r"lag(?:ging)?|stutter(?:s|ing)?|low\s+fps|(?:frames?|fps)\s+drops?|broken|microtransactions?|paywalls?)\b",
     re.IGNORECASE,
 )
 RESOLVED_PROBLEM = re.compile(
     r"\b(?:fixed|resolved|patched|no longer)\b(?:\W+\w+){0,3}\W+"
-    r"(?:bugs?|crash(?:es|ed|ing)?|issues?|problems?|glitches?|black\s+screen|loading|launch)\b"
-    r"|\b(?:bugs?|crash(?:es|ed|ing)?|issues?|problems?|glitches?|black\s+screen|loading|launch)\b"
+    r"(?:bugs?|crash(?:es|ed|ing)?|issues?|problems?|glitch(?:es|y)?|black\s+screen|loading|launch)\b"
+    r"|\b(?:bugs?|crash(?:es|ed|ing)?|issues?|problems?|glitch(?:es|y)?|black\s+screen|loading|launch)\b"
     r"(?:\W+\w+){0,3}\W+\b(?:fixed|resolved|patched|gone)\b",
     re.IGNORECASE,
 )
@@ -62,14 +62,14 @@ PRAISE = re.compile(
 PROBLEM = re.compile(
     r"\b(?:bad|awful|terrible|worst|hate|hated|frustrat(?:ed|ing)|struggl(?:e|es|ed|ing)|"
     r"issues?|problems?|cannot|can't|couldn't|unable|fails?|failed|failing|broken|buggy|"
-    r"crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitches?|errors?|lag(?:ging)?|stutters?|"
+    r"crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitch(?:es|y)?|errors?|lag(?:ging)?|stutter(?:s|ing)?|"
     r"boring|repetitive|disappoint(?:ed|ing)|limited|flaws?|sucks?|unplayable|unfinished|"
     r"missing|waste|wasted|annoying|clunky|confus(?:ed|ing)|overpriced|expensive|scam|"
     r"not\s+worth|not\s+interesting|uninteresting|sux)\b",
     re.IGNORECASE,
 )
 PROGRESS_BLOCKED = re.compile(
-    r"\b(?:cannot|can't|cant|couldn't|couldnt|unable\s+to|won't|wont)\s+"
+    r"\b(?:cannot|can't|cant|couldn't|couldnt|unable\s+to|won't|wont)\s+(?:even\s+)?"
     r"(?:finish|complete|continue|progress|advance|start|launch|open|use|pull\s+out)\b"
     r"|\b(?:stuck|softlock(?:ed)?|progression\s+block(?:ed|er)?)\b",
     re.IGNORECASE,
@@ -78,7 +78,7 @@ PROGRESS_BLOCKED = re.compile(
 # These signals establish that an otherwise-unclassified review is a complaint. They do not
 # assign a category by themselves; SECONDARY_PATTERNS still requires explicit issue context.
 SECONDARY_COMPLAINT = re.compile(
-    r"\b(?:cheaters?|hackers?|unfair|latency|ping\s+spikes?|rubber\s*band(?:ing)?|"
+    r"\b(?:cheaters?|hackers?|unfair|(?:abysmal|useless)\s+anti[- ]?cheat|latency\s+(?:issues?|problems?|spikes?)|high\s+ping|ping\s+spikes?|rubber\s*band(?:ing)?|"
     r"corrupt(?:ed|ing|ion)?\s+(?:save|data)|save\s+(?:file\s+)?corrupt(?:ed|ion)?)\b",
     re.IGNORECASE,
 )
@@ -86,13 +86,14 @@ NEGATED_SECONDARY = re.compile(
     r"\b(?:no|never|without)\b(?:\W+\w+){0,4}\W+"
     r"(?:cheaters?|hackers?|latency|high\s+ping|ping\s+spikes?|rubber\s*band(?:ing)?|unfair\s+matchmaking)\b"
     r"|\bmatchmaking\s+(?:is|feels?|seems?)\s+not\s+(?:unfair|unbalanced|broken|bad)\b"
-    r"|\b(?:cheaters?|hackers?|latency|ping\s+spikes?|rubber\s*band(?:ing)?)\b"
+    r"|\b(?:cheaters?|hackers?|latency|high\s+ping|ping\s+spikes?|rubber\s*band(?:ing)?)\b"
     r"(?:\W+\w+){0,3}\W+\b(?:gone|fixed|resolved)\b",
     re.IGNORECASE,
 )
 
 SECONDARY_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "Gameplay": (
+        re.compile(r"\b(?:abysmal|broken|useless|terrible)\s+anti[- ]?cheat\b", re.I),
         re.compile(
             r"\b(?:(?:too\s+many|many|constant|full\s+of|plagued\s+by|riddled\s+with)\s+"
             r"(?:cheaters?|hackers?)|(?:cheaters?|hackers?)(?:\W+\w+){0,4}\W+"
@@ -125,7 +126,7 @@ SECONDARY_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
 
 STRONG_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "Bugs / Crashes": (
-        re.compile(r"\b(?:bugs?|buggy|crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitches?|errors?|broken)\b", re.I),
+        re.compile(r"\b(?:bugs?|buggy|crash(?:es|ed|ing)?|freez(?:e|es|ing)|glitch(?:es|y)?|errors?|broken)\b", re.I),
         PROGRESS_BLOCKED,
         re.compile(r"\b(?:(?:cannot|can't|cant|couldn't|couldnt|won't|wont|doesn't|doesnt|fails?\s+to)"
                    r"(?:\W+\w+){0,2}\W+(?:run|launch|start|load|boot)|black\s+screen|"
@@ -133,7 +134,7 @@ STRONG_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
                    r"(?:the\s+)?(?:loading|startup)|infinite\s+load(?:ing)?(?:\s+screen)?)\b", re.I),
     ),
     "Performance / Optimization": (
-        re.compile(r"\b(?:low\s+fps|frame\s+drops?|stutters?|lag(?:ging)?|poorly\s+optimized|"
+        re.compile(r"\b(?:low\s+fps|(?:frames?|fps)\s+drops?|stutter(?:s|ing)?|lag(?:ging)?|poorly\s+optimized|"
                    r"bad\s+performance|runs?\s+(?:very\s+)?slow(?:ly)?|slow(?:ly)?\s+even\s+on\s+low\s+settings|"
                    r"(?:hardware|gpu|graphics\s+card|driver)\s+compatibility\s+(?:issue|issues|problem|problems)|"
                    r"unplayable\s+(?:on|with|if\s+you\s+use)\s+(?:(?:a|an)\s+)?(?:old(?:er)?\s+)?"
@@ -216,7 +217,12 @@ def _clauses(text: str) -> list[str]:
 
 
 def _effective_clause(clause: str) -> str:
-    effective = NEGATED_PROBLEM.sub(" ", clause)
+    # "Crashes were never fixed" still describes an active problem.
+    effective = re.sub(
+        r"\b(?:(?:not|never)|\w+n['’]t)\s+(?:been\s+)?(?:fixed|resolved|patched)\b",
+        " ", clause, flags=re.I,
+    )
+    effective = NEGATED_PROBLEM.sub(" ", effective)
     effective = RESOLVED_PROBLEM.sub(" ", effective)
     effective = NEGATED_QUALITY.sub(" ", effective)
     return NEGATED_SECONDARY.sub(" ", effective)
@@ -245,7 +251,9 @@ def _clause_result(clause: str) -> tuple[bool, list[str]]:
             issues.append(issue)
 
     complaint = bool(issues or has_problem)
-    return complaint, issues
+    if not issues and complaint:
+        issues = classify_other_complaint(effective)
+    return complaint or bool(issues), issues
 
 
 def detect_complaint(text: str) -> bool:
@@ -253,7 +261,7 @@ def detect_complaint(text: str) -> bool:
     return any(_clause_result(clause)[0] for clause in _clauses(text))
 
 
-def _primary_classify(text: str) -> list[str]:
+def classify_text(text: str) -> list[str]:
     complaint = False
     matches: list[str] = []
     for clause in _clauses(text):
@@ -276,19 +284,11 @@ def classify_other_complaint(text: str) -> list[str]:
     return matches
 
 
-def classify_text(text: str) -> list[str]:
-    primary = _primary_classify(text)
-    if primary != ["Other / Unclassified"]:
-        return primary
-    secondary = classify_other_complaint(text)
-    return secondary or primary
-
-
 def add_issue_types(df: pd.DataFrame) -> pd.DataFrame:
     result = df.copy()
     source = result["review_clean"].fillna("").astype(str)
-    result["is_complaint"] = source.map(detect_complaint)
     result["issue_types"] = source.map(classify_text)
+    result["is_complaint"] = result["issue_types"].map(bool)
     return result
 
 

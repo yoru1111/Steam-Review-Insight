@@ -1,9 +1,10 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
 import pandas as pd
 
-from .clustering import cluster_reviews, summarize_clusters
+from .clustering import cluster_reviews, select_k, summarize_clusters
 from .config import AnalysisConfig
 from .exceptions import InputValidationError
 from .issue_detection import add_issue_types, annotate_cluster_types
@@ -24,7 +25,12 @@ def analyze_reviews(df: pd.DataFrame, config: AnalysisConfig | None = None,
     working = df.reset_index(drop=True).copy()
     working = analyze_sentiment(working, config.sentiment)
     vectors, vectorizer = vectorize_reviews(working, config.tfidf)
-    labels, model, silhouette, warnings = cluster_reviews(vectors, config.clustering)
+    clustering = config.clustering
+    candidates = []
+    if clustering.auto_k:
+        selected, candidates = select_k(vectors, clustering)
+        clustering = replace(clustering, k=selected)
+    labels, model, silhouette, warnings = cluster_reviews(vectors, clustering)
     working["cluster_id"] = labels
     working = add_issue_types(working)
     working = add_positive_aspects(working)
@@ -49,7 +55,8 @@ def analyze_reviews(df: pd.DataFrame, config: AnalysisConfig | None = None,
                       "negative": int(labels_count.get("Negative", 0)),
                       "average_compound": float(working["sentiment_score"].mean())},
         "clustering": {"requested_k": config.clustering.k, "formed_clusters": len(clusters),
-                       "silhouette_score": silhouette},
+                       "silhouette_score": silhouette, "selected_k": clustering.k,
+                       "auto_k": clustering.auto_k, "candidates": candidates},
         "clusters": clusters,
         "priorities": priorities,
         "positive_aspects": positive_aspects,

@@ -8,9 +8,9 @@ with the data pipeline extension's `get_comparison_reviews()` implementation. Th
 its `ComparisonReviews.before.frame`, `after.frame`, period metadata, conditions, status, readiness,
 comparability flag, and warnings without copying the collection implementation.
 
-Until that extension is merged, the module is independently testable with DataFrames and adapter test
-doubles. The current default `ReviewPipeline` does not yet expose `get_comparison_reviews()`, so the
-HTTP integration returns 503 rather than fabricating period data.
+The default ReviewPipeline provides get_comparison_reviews(). The web UI calls
+`POST /api/analysis/compare-periods` for issue changes. `POST /api/reviews/compare` returns
+the collection summary. Adapters without period support return HTTP 503.
 
 ## Counting rules
 

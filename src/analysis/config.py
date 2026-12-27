@@ -18,6 +18,7 @@ class ClusteringConfig:
     representative_reviews: int = 3
     silhouette_sample_size: int = 2000
     minibatch_threshold: int = 10000
+    auto_k: bool = False
 
 
 @dataclass(slots=True)

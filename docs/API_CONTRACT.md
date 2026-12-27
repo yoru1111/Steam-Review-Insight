@@ -22,6 +22,12 @@
 `game`, `summary`, `sentiment`, `clustering`, `clusters`, `priorities`, `positive_aspects`, `metadata`, `warnings`가
 있습니다. 분석 입력 오류는 `422`, Adapter 미연결은 `503`, 예상하지 못한 오류는 `500`입니다.
 
+동기 분석과 작업 제출 API에서 선택 필드 `auto_k`의 기본값은 `false`입니다. 웹은 기본적으로
+`true`를 보냅니다. 이때 `k`는 요청 기록에 남고 실제 군집 수는 자동 선택합니다.
+`clustering`의 `requested_k`, `selected_k`, `formed_clusters`는 각각 요청값, 선택값, 실제 형성 수입니다.
+`auto_k`와 `candidates`도 반환합니다. 각 후보에는 `k`와 실루엣 `score`가 있습니다.
+수동 모드이거나 유효한 후보가 없으면 빈 배열입니다. 자동 모드에서 비교할 수 없으면 2개로 시도합니다.
+
 ### Completed analysis result cache
 
 `POST /api/analyze` reuses a completed result only when the normalized analysis request and the actual
@@ -70,7 +76,7 @@ adapter response so that final-result reuse cannot turn an old review-cache flag
     "analysis_cache_hit": true,
     "analysis_cache_stored": true,
     "analysis_cache_version": 1,
-    "analysis_algorithm_version": "analysis-a1-a2-a3-v1",
+    "analysis_algorithm_version": "analysis-a1-a2-a3-v2",
     "analysis_result_schema_version": "1",
     "analysis_snapshot_id": "sha256:...",
     "analysis_cache_key": "...",
@@ -359,7 +365,7 @@ returns `202 Accepted` without waiting for collection or analysis to finish.
       "min_priority_reviews": 3,
       "priority_prior_strength": 20.0
     },
-    "algorithm_version": "analysis-a1-a2-a3-v1",
+    "algorithm_version": "analysis-a1-a2-a3-v2",
     "result_schema_version": "1"
   },
   "analysis_cache_hit": null,

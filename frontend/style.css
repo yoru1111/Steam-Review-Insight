@@ -621,7 +621,7 @@ cite { font-style: normal; font-size: 11px; }
 @media (max-width: 720px) {
   .topbar-inner, main { padding-left: 16px; padding-right: 16px; }
   .topbar-inner { gap: 8px; }
-  .brand { min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand { min-width: 0; font-size: 14px; line-height: 1.25; text-wrap: balance; }
   .mode-switch button { padding: 5px 10px; }
   .status { padding: 6px; }
   .status-text { display: none; }
@@ -637,4 +637,43 @@ cite { font-style: normal; font-size: 11px; }
   .game-heading h2 { font-size: 20px; }
   .state-actions .btn { white-space: normal; text-align: center; }
   .game-option { flex-wrap: wrap; }
+}
+
+.action-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+.action-list, .action-detail { display: grid; gap: 10px; }
+.action-detail { justify-items: start; }
+.action-choice {
+  display: grid;
+  grid-template-columns: minmax(6em, 1fr) 1fr 4.5em;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  background: var(--card-2);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 12px;
+  cursor: pointer;
+}
+.action-choice:hover { border-color: var(--line-strong); }
+.action-choice[aria-pressed="true"], .k-options .chosen {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.action-choice b { text-align: right; font-variant-numeric: tabular-nums; }
+.action-track { background: var(--line-strong); border-radius: 4px; overflow: hidden; }
+.action-track span { display: block; height: 8px; background: var(--primary); }
+.k-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
+.k-options > div { display: grid; gap: 4px; padding: 10px 4px; text-align: center; font-size: 13px; border-radius: 6px; }
+.k-options b { font: 600 16px var(--mono); }
+@media (max-width: 760px) {
+  .action-layout { grid-template-columns: 1fr; gap: 16px; }
 }

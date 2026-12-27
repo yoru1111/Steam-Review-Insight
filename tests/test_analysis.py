@@ -563,3 +563,50 @@ def test_invalid_priority_prior_strength():
         AnalysisConfig(priority_prior_strength=0)
     with pytest.raises(ValueError, match="prior_strength"):
         calculate_priorities(_priority_input([(False, -0.5, ["Gameplay"])]), prior_strength=0)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Crashes and too many cheaters and high ping", ["Bugs / Crashes", "Gameplay", "Performance / Optimization"]),
+    ("The UI is confusing but matchmaking is unfair", ["UI / Usability", "Game Balance"]),
+    ("No microtransactions and no paywall", []),
+    ("No FPS drops and no stuttering", []),
+    ("The crashes were never fixed", ["Bugs / Crashes"]),
+    ("The crash hasn't been resolved", ["Bugs / Crashes"]),
+    ("Low latency and great graphics", []),
+    ("The latency issues were fixed", []),
+    ("FPS drops and stuttering", ["Performance / Optimization"]),
+    ("Glitchy textures", ["Bugs / Crashes"]),
+    ("Abysmal anti-cheat", ["Gameplay"]),
+    ("The game won't even start", ["Bugs / Crashes"]),
+])
+def test_issue_context_regressions(text, expected):
+    assert classify_text(text) == expected
+    assert detect_complaint(text) == bool(expected)
+
+
+def test_cluster_keywords_are_present_in_the_cluster():
+    texts = ["apple", "apple", "ocean", "ocean"]
+    frame = pd.DataFrame({"review_clean": texts, "review_text": texts, "voted_up": True})
+    config = AnalysisConfig()
+    config.clustering.k = 2
+    result = analyze_reviews(frame, config)
+    assert sorted(c["keywords"] for c in result["clusters"]) == [["apple"], ["ocean"]]
+
+
+def test_single_cluster_silhouette_sample_preserves_analysis():
+    frame = pd.DataFrame({"review_clean": ["apple"] * 9 + ["ocean"]})
+    vectors, _ = vectorize_reviews(frame)
+    labels, _, score, warnings = cluster_reviews(vectors, ClusteringConfig(k=2, silhouette_sample_size=3))
+    assert len(set(labels)) == 2
+    assert score is None
+    assert any("Silhouette score is unavailable" in warning for warning in warnings)
+
+
+def test_auto_k_small_sample_does_not_mutate_config(reviews_df):
+    config = AnalysisConfig()
+    config.clustering.auto_k = True
+    result = analyze_reviews(reviews_df.head(2), config)["clustering"]
+    assert result["selected_k"] == 2
+    assert result["candidates"] == []
+    assert result["silhouette_score"] is None
+    assert config.clustering.k == 5

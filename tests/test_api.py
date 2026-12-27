@@ -138,3 +138,14 @@ def test_preprocessed_reviews_flow_through_fastapi_analysis(tmp_path, reviews_df
     assert payload["summary"]["review_count"] == len(reviews_df)
     assert payload["metadata"]["data_source"] == "csv"
     assert payload["clustering"]["requested_k"] == 4
+
+
+def test_auto_k_is_separate_from_fixed_k(reviews_df):
+    with TestClient(create_app(MockAdapter(reviews_df))) as client:
+        payload = {"app_id": 999, "limit": 12, "k": 4}
+        fixed = client.post("/api/analyze", json=payload).json()["clustering"]
+        assert fixed["selected_k"] == 4 and fixed["candidates"] == []
+        auto = client.post("/api/analyze", json={**payload, "auto_k": True}).json()["clustering"]
+        assert [row["k"] for row in auto["candidates"]] == list(range(2, 9))
+        assert auto["selected_k"] == max(auto["candidates"], key=lambda row: row["score"])["k"]
+        assert auto["formed_clusters"] == auto["selected_k"]

@@ -375,7 +375,8 @@ function buildScreens() {
           el("label", { class: "field" }, "리뷰 수",
             el("input", { id: "limit", type: "number", min: "2", max: "10000", value: "1000", required: true })),
           el("label", { class: "field detail-only" }, "군집 수 (k)",
-            el("input", { id: "k", type: "number", min: "2", max: "50", value: "5", required: true })),
+            el("select", { id: "k" }, el("option", { value: "auto" }, "자동 탐색"),
+              Array.from({ length: 49 }, (_, index) => el("option", { value: index + 2 }, index + 2)))),
           el("label", { class: "field field-wide" }, "리뷰 고르는 방식",
             el("select", { id: "sample-mode", "aria-describedby": "sample-mode-help", onchange: showSampleModeHelp },
               sampleModeOptions())),
@@ -651,7 +652,8 @@ function analyze(event) {
   const payload = {
     app_id: activeAppId,
     limit: Number($("#limit").value),
-    k: Number($("#k").value),
+    auto_k: $("#k").value === "auto",
+    k: $("#k").value === "auto" ? 5 : Number($("#k").value),
     refresh: $("#refresh").checked,
     sample_mode: $("#sample-mode").value,
   };
@@ -1024,6 +1026,7 @@ function complaintCard(p) {
     el("h3", {}, el("span", { class: "complaint-rank" }, `${p.priority_rank}위`), label),
     topReviewFacts(p),
     el("p", { class: "selection-reason" }, "선정 이유 · ", complaintReason(p)),
+    ACTIONS[p.issue_type] && el("p", { class: "small" }, "실험 제안 · ", ACTIONS[p.issue_type][0]),
     evidenceButton(label, p.representative_reviews));
 }
 
@@ -1086,6 +1089,57 @@ function openEvidenceDialog(label, reviews, trigger) {
 
 // ---------- detail view ----------
 
+const ACTIONS = {
+  "Bugs / Crashes": ["충돌 직전 동작과 실행 환경을 묶어 재현하고, 가장 잦은 경로에 회귀 테스트를 추가하세요.", "같은 경로의 충돌 재현율"],
+  "Performance / Optimization": ["끊김이 나타난 장면을 고정하고 낮은 사양과 권장 사양에서 프레임 시간을 기록하세요.", "하위 1% FPS와 프레임 지연"],
+  "Game Balance": ["언급된 무기·난이도별 승률을 실력 구간으로 나눠 조정안을 시험하세요.", "구간별 승률 격차"],
+  "Gameplay": ["반복해서 지적된 플레이 구간을 관찰하고 조작이나 반복 횟수를 바꾼 버전을 비교하세요.", "해당 구간의 중도 이탈률"],
+  "UI / Usability": ["불편을 겪은 메뉴에서 같은 과제를 수행하게 하고 탐색 단계를 줄여 보세요.", "과제 완료 시간과 오류율"],
+  "Monetization": ["가격과 구성에 대한 불만을 나눠 보고 구매 전에 포함 항목과 추가 비용을 명시하세요.", "가격·구성 관련 문의 비율"],
+  "Story / Narrative": ["지적된 장면에서 인과관계와 선택 결과를 다시 전달한 뒤 이해도를 확인하세요.", "장면별 이해도"],
+  "Story / Dialogue Length": ["긴 대화에 요약과 건너뛰기를 제공하고 진행 흐름을 비교하세요.", "대화 도중 이탈률"],
+  "Content / Open World": ["반복 지적이 많은 지역의 활동과 보상을 재배치한 뒤 탐험 경로를 비교하세요.", "지역별 활동 참여율"],
+  "Customization": ["요청이 겹치는 외형 설정을 추려 미리보기로 시험하세요.", "외형 설정 완료율"],
+  "Developer Support": ["반복 제보의 처리 상태와 다음 안내 일정을 공개하세요.", "최초 응답 시간과 중복 문의 수"],
+  "Quest / Progression Design": ["진행이 막힌 단계의 목표와 조건을 명확히 표시한 뒤 다시 테스트하세요.", "해당 단계 완료율"],
+};
+
+function actionPanel(priorities) {
+  const items = priorities.filter(p => p.sufficient_evidence && ACTIONS[p.issue_type]).slice(0, 3);
+  if (!items.length) return null;
+  const detail = el("div", { class: "action-detail", "aria-live": "polite" });
+  const buttons = items.map(p => el("button", {
+    type: "button", class: "action-choice", onclick: () => select(p),
+  }, el("span", {}, issueLabel(p.issue_type)),
+  el("span", { class: "action-track" }, el("span", { style: width(p.review_ratio) })),
+  el("b", {}, pct(p.review_ratio, 1))));
+  function select(item) {
+    buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(items[index] === item)));
+    const [action, metric] = ACTIONS[item.issue_type];
+    const label = issueLabel(item.issue_type);
+    detail.replaceChildren(
+      el("h3", {}, label, " · ", num(item.review_count), "건"),
+      el("p", {}, action),
+      el("p", { class: "small" }, "추가로 측정할 지표 · ", metric),
+      evidenceButton(label, item.representative_reviews));
+  }
+  select(items[0]);
+  return el("section", { class: "section actions" },
+    sectionHead("개선 실험 제안", "우선순위 순으로 표시해요. 막대는 전체 표본에서 각 불만을 언급한 비율이에요."),
+    el("div", { class: "card action-layout" },
+      el("div", { class: "action-list" }, buttons), detail));
+}
+
+function clusterSearch({ auto_k, selected_k, candidates }) {
+  if (!auto_k) return null;
+  if (!candidates.length) return el("p", { class: "muted" }, "분리도를 비교할 수 없어 군집 2개로 시도했어요.");
+  return el("section", { class: "section k-search" },
+    sectionHead("군집 수별 분리도", "같은 표본에서 실루엣 점수가 가장 높은 군집 수를 선택했어요. 전체 리뷰로 다시 계산한 점수는 달라질 수 있어요."),
+    el("div", { class: "card k-options" }, candidates.map(({ k, score }) =>
+      el("div", { class: k === selected_k ? "chosen" : "" },
+        el("span", {}, k + "개", k === selected_k && " 선택"), el("b", {}, score.toFixed(3))))));
+}
+
 function detailView(result) {
   const top = result.priorities.find((p) => p.issue_type !== OTHER && p.sufficient_evidence);
   const minReviews = result.metadata.config.min_priority_reviews;
@@ -1093,10 +1147,12 @@ function detailView(result) {
     resultHeader(result),
     freshnessNote(result.metadata),
     kpis(result, top),
+    actionPanel(result.priorities),
     el("div", { class: "grid-2" }, recommendCard(result), sentimentCard(result)),
     prioritySection(result.priorities.filter((p) => p.sufficient_evidence), minReviews),
     thinEvidenceSection(result.priorities.filter((p) => !p.sufficient_evidence), minReviews),
     positiveSection(result.positive_aspects, minReviews),
+    clusterSearch(result.clustering),
     clusterSection(result.clusters, result.summary.review_count),
     dataQualitySection(result.metadata),
     warningsSection(isBalanced(result.metadata) ? [BALANCED_NOTE, ...result.warnings] : result.warnings),

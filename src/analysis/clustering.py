@@ -11,6 +11,29 @@ from .config import ClusteringConfig
 from .exceptions import ClusteringError
 
 
+def select_k(vectors: csr_matrix, config: ClusteringConfig) -> tuple[int, list[dict]]:
+    """Compare valid partitions on the same bounded, deterministic review sample."""
+    count = vectors.shape[0]
+    if count < 2:
+        raise ClusteringError("At least two reviews are needed for clustering")
+    sample = vectors
+    if count > 1000:
+        positions = np.random.RandomState(config.random_state).permutation(count)[:1000]
+        sample = vectors[positions]
+    candidates = []
+    for k in range(2, min(9, sample.shape[0])):
+        model = KMeans(n_clusters=k, random_state=config.random_state, n_init=10)
+        labels = model.fit_predict(sample)
+        if len(np.unique(labels)) != k:
+            continue
+        score = float(silhouette_score(sample, labels))
+        candidates.append({"k": k, "score": score})
+    if not candidates:
+        return 2, []
+    best = max(candidates, key=lambda item: item["score"])
+    return best["k"], candidates
+
+
 def cluster_reviews(vectors: csr_matrix, config: ClusteringConfig | None = None):
     config = config or ClusteringConfig()
     count = vectors.shape[0]
@@ -31,12 +54,14 @@ def cluster_reviews(vectors: csr_matrix, config: ClusteringConfig | None = None)
     score = None
     if 1 < len(unique) < count:
         sample_size = min(config.silhouette_sample_size, count)
-        score = float(silhouette_score(vectors, labels, sample_size=sample_size if sample_size < count else None,
-                                       random_state=config.random_state))
-        if score < 0.05:
-            warnings.append("Silhouette score is very low; cluster separation may be weak.")
-    else:
-        warnings.append("Silhouette score is unavailable because distinct clusters did not form.")
+        # A random subset may omit rare clusters, making silhouette undefined.
+        sample = np.random.RandomState(config.random_state).permutation(count)[:sample_size]
+        if 1 < len(np.unique(labels[sample])) < sample_size:
+            score = float(silhouette_score(vectors[sample], labels[sample]))
+            if score < 0.05:
+                warnings.append("Silhouette score is very low; cluster separation may be weak.")
+    if score is None:
+        warnings.append("Silhouette score is unavailable for the sampled cluster labels.")
     return labels, model, score, warnings
 
 
@@ -49,7 +74,8 @@ def summarize_clusters(df: pd.DataFrame, vectors: csr_matrix, vectorizer: TfidfV
         positions = np.flatnonzero(df["cluster_id"].to_numpy() == cluster_id)
         group = df.iloc[positions]
         center = model.cluster_centers_[cluster_id]
-        keywords = features[np.argsort(center)[::-1][:config.top_keywords]].tolist()
+        ranked = np.argsort(-center, kind="stable")
+        keywords = features[ranked[center[ranked] > 0][:config.top_keywords]].tolist()
         similarities = np.asarray(vectors[positions].dot(center)).ravel()
         chosen = positions[np.argsort(similarities)[::-1][:config.representative_reviews]]
         reviews = [{"review_id": _native(df.iloc[pos].get("review_id")), "text": str(df.iloc[pos]["review_text"])}

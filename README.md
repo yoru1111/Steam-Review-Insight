@@ -37,7 +37,7 @@ HTML/CSS/JavaScript UI에 표시합니다.
 아래 명령은 WSL2 Ubuntu 및 일반 Linux의 Bash를 기준으로 합니다. Python 3.12가 필요합니다.
 
 ```bash
-git clone https://github.com/yoru1111/Steam-Review-Insight.git
+git clone --branch feat/rev https://github.com/yoru1111/Steam-Review-Insight.git
 cd Steam-Review-Insight
 
 python3 -m venv .venv
@@ -90,9 +90,9 @@ API 키가 없어도 Steam App ID를 직접 입력해 리뷰를 수집하고 분
 
 1. <http://127.0.0.1:8000/>에 접속합니다.
 2. 게임 이름을 검색해 결과를 선택하거나 Steam 상점 URL의 숫자 App ID를 직접 입력합니다.
-3. 분석할 리뷰 수와 리뷰 선택 방식을 정합니다.
-4. 자세히 보기에서는 군집 수 `k`를 조정할 수 있습니다.
-5. 필요하면 **새로 수집**을 선택한 뒤 **분석 시작**을 누릅니다.
+3. 게임을 선택하면 기본 설정으로 분석이 시작됩니다. 리뷰 수와 리뷰 선택 방식을 변경할 수 있습니다.
+4. 웹은 군집 수를 자동으로 탐색합니다. 자세히 보기에서 2~50개로 직접 지정할 수 있습니다.
+5. 필요하면 **새로 수집**을 선택한 뒤 **다시 분석**을 누릅니다.
 
 리뷰 선택 방식은 다음과 같습니다.
 
@@ -119,15 +119,14 @@ API 키가 없어도 Steam App ID를 직접 입력해 리뷰를 수집하고 분
     │                                  ├─ Steam 카탈로그 캐시
     │                                  └─ 로컬 폴백 카탈로그
     │
-    └─ POST /api/analyze ───── ReviewDataAdapter.get_reviews()
-                                   └─ ReviewPipeline.get_reviews()
-                                       ├─ Steam 리뷰 수집 또는 캐시 읽기
-                                       ├─ 정제·검증 DataFrame 생성
-                                       └─ analyze_reviews()
-                                           ├─ TF-IDF
-                                           ├─ KMeans / MiniBatchKMeans
-                                           ├─ VADER 감성 분석
-                                           └─ 이슈 탐지·우선순위 계산
+    ├─ POST /api/analyze/jobs → AnalysisJobManager → AnalysisExecutionService
+    │                                              ├─ ReviewDataAdapter.get_reviews()
+    │                                              │  └─ ReviewPipeline.get_reviews()
+    │                                              │     └─ 수집·정제 또는 캐시 조회
+    │                                              └─ 결과 캐시 조회 또는 analyze_reviews()
+    │                                                 └─ 감성·군집·불만·강점 분석
+    ├─ GET /api/analyze/status/{job_id} → 작업 상태 또는 완료 결과
+    └─ POST /api/analysis/compare-periods → 기간별 수집 → 불만 비율 변화 집계
 ```
 
 `backend.data_adapter.create_default_adapter()`가 실제 `ReviewPipeline`을 생성하므로 전처리 모듈은
@@ -255,12 +254,14 @@ Frequency Score = 해당 이슈를 언급한 고유 리뷰 수 / 분석한 전�
 Negative Review Ratio = 해당 이슈 리뷰 중 voted_up=False 비율
 Negative Sentiment Severity = mean(max(0, -VADER compound))
 
+Adjusted(x) = (이슈 리뷰 수 × 이슈 평균 x + 20 × 전체 표본 평균 x) / (이슈 리뷰 수 + 20)
 Priority Score
   = 0.4 × Frequency Score
-  + 0.3 × Negative Review Ratio
-  + 0.3 × Negative Sentiment Severity
+  + 0.3 × Adjusted(Negative Review Ratio)
+  + 0.3 × Adjusted(Negative Sentiment Severity)
 ```
 
+평활화 강도의 기본값은 20입니다. [실험 기록](docs/PRIORITY_SMOOTHING_EXPERIMENT.md)에서 선택 근거를 확인할 수 있습니다.
 가중치는 `PriorityWeights`로 변경할 수 있으며 합계가 1이어야 합니다. 이 점수는 반복 빈도와 부정적
 반응을 결합한 프로젝트 휴리스틱이며 실제 결함의 객관적 심각도나 사업 우선순위를 보장하지 않습니다.
 
@@ -284,6 +285,48 @@ result = analyze_reviews(processed_dataframe, config)
 ```bash
 python examples/run_sample.py
 ```
+
+## 모델 비교와 대시보드
+
+[사람이 분류한 데이터로 검증한 결과와 재현 명령](docs/BENCHMARK.md)을 확인하세요.
+간단히 보기에서는 주요 불만별 개선 실험을 제안합니다. 자세히 보기에서 막대를 선택하면
+표본 내 언급 비율, 실험 방법, 추가로 측정할 지표와 근거 리뷰를 볼 수 있습니다.
+군집 수별 분리도에는 자동 탐색으로 선택한 값과 비교 후보가 표시됩니다.
+
+## 불만 탐지 평가
+
+2026-12-27에 SteamClient로 게임 6종의 리뷰 60건을 수집해 기존 커밋 `d878558`과 변경한 규칙을 비교했습니다.
+추천 여부와 관계없이 본문에 게임이나 플레이 경험에 대한 불만이 하나라도 있으면 양성으로 표시했습니다.
+미분류 불만도 양성에 포함했습니다. 아래 수치는 **불만 유무**를 판별한 결과입니다.
+
+| 표본 | 규칙 | TP / FP / FN / TN | 정밀도 | 재현율 | F1 |
+|---|---|---|---:|---:|---:|
+| 개발용 30건 | 기존 | 13 / 3 / 13 / 1 | 81.3% | 50.0% | 0.619 |
+| 개발용 30건 | 변경 | 15 / 3 / 11 / 1 | 83.3% | 57.7% | 0.682 |
+| 별도 평가 30건 | 기존·변경 각각 | 10 / 0 / 8 / 12 | 100% | 55.6% | 0.714 |
+
+- 개발용은 App ID 1091500, 730, 413150의 최신 영어 필터 비추천 리뷰 각 50건에서 길이가 35~220자인 첫 10건씩 골랐습니다.
+- 별도 평가는 App ID 1245620, 252490, 1086940에서 추천·비추천별로 최신 영어 필터 리뷰 각 50건 중 40~200자인 첫 5건씩 골랐습니다.
+- AI가 예측값을 확인하기 전에 임시 라벨을 붙였습니다. 표본이 작고 길이와 추천 비율에 제약이 있으며, 영어 필터에도 다른 언어가 섞였습니다. 별도 평가에서는 개선을 확인하지 못했습니다. 컨트롤 적응의 어려움, 반복 플레이 가치 부족 등 간접적 불만 8건을 놓쳤습니다.
+- 원문과 식별자는 저장소에서 제외했습니다. 최신 리뷰가 바뀌므로 같은 조건으로 다시 수집해도 표본이 달라집니다.
+
+### 직접 라벨링한 리뷰로 검증하기
+
+두 명이 각각 분류하고 차이를 검토한 뒤, 아래 형식으로 한 줄에 한 리뷰씩 `data/raw/labels.jsonl`에 저장합니다.
+`issues`에는 [분류표](src/analysis/issue_detection.py)의 이름을 사용합니다. 불만이 없으면 빈 배열,
+불만이 있으나 유형을 정할 수 없으면 `["Other / Unclassified"]`를 사용합니다. 아래는 형식 확인용 합성 예시입니다.
+
+```jsonl
+{"text":"Crashes and high ping", "issues":["Bugs / Crashes","Performance / Optimization"]}
+{"text":"No stuttering", "issues":[]}
+```
+
+```bash
+python -m examples.evaluate_issues data/raw/labels.jsonl
+```
+
+`complaint`는 불만 유무, `issues_micro`는 모든 리뷰와 유형의 정답·예측 쌍을 합산한 다중 라벨 지표입니다.
+`mismatched_rows`는 유형이 하나라도 다른 줄 번호를 1부터 표시합니다. 분모가 0인 지표는 0으로 표시합니다.
 
 ## 테스트 실행 방법
 

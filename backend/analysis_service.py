@@ -22,6 +22,7 @@ class AnalysisExecutionService:
     def config_for(payload: AnalyzeRequest) -> AnalysisConfig:
         config = AnalysisConfig()
         config.clustering.k = payload.k
+        config.clustering.auto_k = payload.auto_k
         return config
 
     def execute(self, payload: AnalyzeRequest) -> dict[str, Any]:
