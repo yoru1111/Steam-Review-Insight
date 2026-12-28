@@ -97,6 +97,29 @@ def test_verify_numbers(answer, unsupported):
     assert verify(answer, "Cyberpunk 2077?", results)["unsupported"] == unsupported
 
 
+@pytest.mark.parametrize(("answer", "unsupported"), [
+    ("불만이 +3.2%p 늘었습니다.", ["+3.2"]),
+    ("불만이 3.2%p 늘었습니다.", ["3.2"]),
+    ("불만이 -3.2%p 줄었습니다.", []),
+    ("불만이 − 3.2%p 줄었습니다.", []),
+    ("불만이 -3%p 줄었습니다.", []),
+])
+def test_verify_percentage_point_change_preserves_sign(answer, unsupported):
+    results = [{"change_pct_point": -3.2}]
+    assert verify(answer, "기간별 불만 변화는?", results)["unsupported"] == unsupported
+
+
+def test_verify_rejects_negative_answer_for_positive_change():
+    results = [{"change_pct_point": 3.2}]
+    assert verify("불만이 -3.2%p 줄었습니다.", "", results)["unsupported"] == ["-3.2"]
+    assert verify("불만이 +3.2%p 늘었습니다.", "", results)["passed"]
+
+
+def test_verify_rounding_does_not_cross_zero():
+    results = [{"change_pct_point": -0.04}]
+    assert verify("불만이 +0.0%p 늘었습니다.", "", results)["unsupported"] == ["+0.0"]
+
+
 def test_ask_uses_tools_and_passes(client):
     chat = script(call("search_games", query="Cyberpunk"), call("top_complaints", app_id=1091500), say("버그 77건"))
     result = ask("먼저 볼 불만은?", client, chat)

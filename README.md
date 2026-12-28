@@ -57,6 +57,22 @@ uvicorn backend.main:app --reload
 `requirements.txt`는 웹 서버, 전처리, 분석 및 테스트에 필요한 통합 의존성을 포함합니다.
 `requirements-data-pipeline.txt`는 전처리 CLI만 별도 환경에서 사용할 때의 최소 의존성입니다.
 
+### Solar 에이전트 실행
+
+[Upstage 콘솔](https://console.upstage.ai/api-keys)에서 API 키를 발급받습니다.
+위의 분석 서버를 8000번 포트에서 실행한 상태로, 프로젝트 폴더의 새 Bash 터미널에서 아래 명령을 실행합니다.
+
+```bash
+source .venv/bin/activate
+read -rsp 'Upstage API 키 입력: ' UPSTAGE_API_KEY
+export UPSTAGE_API_KEY
+printf '\n'
+python -m uvicorn agent.server:app --port 8001
+```
+
+브라우저에서 <http://127.0.0.1:8001/>을 열어 질문할 수 있습니다. 키는 에이전트를 실행하는 터미널의 환경 변수로 설정합니다.
+Windows 실행과 명령줄 사용법은 [Solar 에이전트 안내](docs/AGENT.md)를 참고하세요.
+
 ## Steam Web API 키 발급 및 설정
 
 전체 Steam 게임 카탈로그를 이름으로 검색하려면 개인 Steam Web API 키가 필요합니다.
