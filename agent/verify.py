@@ -2,9 +2,9 @@
 
 import re
 
-NUMBER = re.compile(r"(?<![A-Za-z\d])(?:[+\-−][ \t]*)?\d+(?:,\d{3})*(?:\.\d+)?")
+NUMBER = re.compile(r"(?<![A-Za-z\d])(?:[+\-−](?:[ \t]+(?=[\d,.]+[ \t]*(?:%[ \t]*p|퍼센트\s*포인트)))?)?\d+(?:,\d{3})*(?:\.\d+)?")
 LIST_MARKER = re.compile(r"^\s*\d+[.)]\s+", re.MULTILINE)
-COUNTER = re.compile(r"\d+\s*가지")
+COUNTER = re.compile(r"\d+\s*가지|상위\s*\d+\s*개")  # the answer's own list length, not data
 UNIT = re.compile(r"\s*(%[ \t]*p|퍼센트\s*포인트|%|퍼센트|건|개|위|순위|점|일|번)", re.I)
 DOWN = {"감소", "하락", "줄었", "줄어", "떨어졌", "내렸"}
 DIRECTION = r"증가|상승|늘었|늘어|올랐|오른|감소|하락|줄었|줄어|떨어졌|내렸"
@@ -157,6 +157,8 @@ def verify(answer: str, question: str, tool_results: list[dict]) -> dict:
                 issue = None
             elif issue and not any(label for label, _, _ in facts):
                 issue = None
+            elif unit in ("위", "순위") and sentence[previous_end:].startswith("보다"):
+                issue = None  # "2위보다 적지만" names another issue's rank
             direction = AFTER_CHANGE.match(sentence[previous_end:]) or BEFORE_CHANGE.search(prefix)
             if number not in checked:
                 checked.append(number)

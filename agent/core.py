@@ -62,6 +62,7 @@ def ask(question: str, client: AnalysisClient | None = None, chat=solar.chat) ->
         retried, first_unsupported = True, check["unsupported"]
         messages.append({"role": "user", "content":
                          f"다음 수치의 근거 또는 변화 방향을 확인할 수 없다: {', '.join(first_unsupported)}. "
-                         "도구 결과에서 불만 유형, 지표와 단위, 증감 방향을 대조한 뒤 다시 답해라."})
+                         "도구 결과의 불만 유형, 지표와 단위, 증감 방향에 맞게 고쳐 처음 질문에 대한 답만 다시 써라. "
+                         "이 확인 과정은 언급하지 않는다."})
     return {"answer": answer, "model": solar.model_name(), "tools": trace,
             "verification": {**check, "retried": retried, "first_unsupported": first_unsupported}}

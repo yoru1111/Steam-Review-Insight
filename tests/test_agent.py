@@ -109,6 +109,20 @@ def test_verify_percentage_point_change_preserves_sign(answer, unsupported):
     assert verify(answer, "기간별 불만 변화는?", results)["unsupported"] == unsupported
 
 
+@pytest.mark.parametrize(("answer", "unsupported"), [
+    ("상위 3개입니다.\n1. Gameplay - 28건, 비추천 비율 53.57%", []),
+    ("Gameplay는 28건으로 2위보다 적습니다.", []),
+    ("Gameplay는 28건으로 5위보다 적습니다.", ["5"]),
+    ("Gameplay - 74건", ["74"]),
+    ("전체 비추천 비율은 98.19%입니다.", ["98.19"]),
+])
+def test_verify_reads_ranking_sentences(answer, unsupported):
+    results = [{"recommended_pct": 98.19, "ranked": [
+        {"issue_type": "Gameplay", "rank": 1, "review_count": 28, "not_recommended_pct": 53.57},
+        {"issue_type": "Bugs / Crashes", "rank": 2, "review_count": 74, "not_recommended_pct": 24.32}]}]
+    assert verify(answer, "", results)["unsupported"] == unsupported
+
+
 def test_verify_rejects_negative_answer_for_positive_change():
     results = [{"change_pct_point": 3.2}]
     assert verify("불만이 -3.2%p 줄었습니다.", "", results)["unsupported"] == ["-3.2"]
