@@ -1,0 +1,138 @@
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from agent import server, solar
+from agent.api_client import AnalysisAPIError, AnalysisClient
+from agent.core import MAX_STEPS, ask
+from agent.tools import SCHEMAS, TOOLS
+from agent.verify import verify
+
+
+def priority(issue, count, rank, sufficient=True):
+    return {"issue_type": issue, "review_count": count, "review_ratio": count / 1000, "negative_ratio": 0.25,
+            "priority_score": 0.12345, "priority_rank": rank, "legacy_rank": rank, "sufficient_evidence": sufficient,
+            "representative_reviews": [{"review_id": 1, "text": "It crashes at launch"}]}
+
+
+ANALYSIS = {
+    "game": {"app_id": 1091500, "name": "Cyberpunk 2077"},
+    "summary": {"review_count": 996, "positive_ratio": 0.9498},
+    "priorities": [priority("Bugs / Crashes", 77, 1), priority("UI / Usability", 1, None, sufficient=False)],
+    "warnings": [],
+}
+
+
+def api(request):
+    if request.url.path == "/api/games/search":
+        return httpx.Response(200, json={"games": [ANALYSIS["game"]]})
+    if request.url.path == "/api/analyze":
+        return httpx.Response(200, json=ANALYSIS)
+    return httpx.Response(503, text="no adapter")
+
+
+@pytest.fixture
+def client():
+    return AnalysisClient(transport=httpx.MockTransport(api))
+
+
+def call(name, **arguments):
+    return {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]}
+
+
+def say(text):
+    return {"role": "assistant", "content": text}
+
+
+def script(*messages):
+    """A fake Solar that plays back messages and records what it was sent."""
+    queue, sent = list(messages), []
+
+    def chat(history, tools=None):
+        sent.append((list(history), tools))
+        return queue.pop(0)
+
+    chat.sent = sent
+    return chat
+
+
+def test_schemas_match_tools():
+    assert [schema["function"]["name"] for schema in SCHEMAS] == list(TOOLS)
+
+
+def test_top_complaints_separates_thin_evidence(client):
+    result = TOOLS["top_complaints"](client, 1091500)
+    assert [item["issue_type"] for item in result["ranked"]] == ["Bugs / Crashes"]
+    assert result["ranked"][0]["share_of_reviews_pct"] == 7.7
+    assert [item["issue_type"] for item in result["insufficient_evidence"]] == ["UI / Usability"]
+
+
+def test_issue_reviews_are_numbered(client):
+    assert TOOLS["issue_reviews"](client, 1091500, "Bugs / Crashes")["reviews"] == [
+        {"review_no": 1, "text": "It crashes at launch"}]
+
+
+def test_unknown_issue_lists_available_types(client):
+    assert "Bugs / Crashes" in TOOLS["issue_reviews"](client, 1091500, "Nope")["available"]
+
+
+def test_api_failure_is_reported(client):
+    with pytest.raises(AnalysisAPIError, match="503"):
+        TOOLS["compare_periods"](client, 1091500, "2026-11-01")
+
+
+@pytest.mark.parametrize(("answer", "unsupported"), [
+    ("버그 불만은 77건이고 7.73%입니다.", []),
+    ("약 7.7%입니다.", []),
+    ("약 7.8%입니다.", ["7.8"]),
+    ("리뷰 1,996건 중 78건입니다.", ["78"]),
+    ("Cyberpunk 2077의 문제는 3가지입니다.\n1. 버그\n2. 성능", []),
+    ("숫자가 없습니다.", []),
+])
+def test_verify_numbers(answer, unsupported):
+    results = [{"name": "Cyberpunk 2077", "reviews": 1996, "count": 77, "pct": 7.73}]
+    assert verify(answer, "Cyberpunk 2077?", results)["unsupported"] == unsupported
+
+
+def test_ask_uses_tools_and_passes(client):
+    chat = script(call("search_games", query="Cyberpunk"), call("top_complaints", app_id=1091500), say("버그 77건"))
+    result = ask("먼저 볼 불만은?", client, chat)
+    assert [tool["name"] for tool in result["tools"]] == ["search_games", "top_complaints"]
+    assert result["verification"] == {"checked": ["77"], "unsupported": [], "passed": True,
+                                      "retried": False, "first_unsupported": []}
+
+
+def test_ask_retries_once_when_a_number_is_unsupported(client):
+    chat = script(call("top_complaints", app_id=1091500), say("버그 500건"), say("버그 77건"))
+    check = ask("먼저 볼 불만은?", client, chat)["verification"]
+    assert check["passed"] and check["retried"] and check["first_unsupported"] == ["500"]
+
+
+def test_ask_reports_failure_after_the_retry(client):
+    check = ask("불만은?", client, script(say("500건"), say("600건")))["verification"]
+    assert not check["passed"] and check["unsupported"] == ["600"]
+
+
+@pytest.mark.parametrize("bad", [call("delete_everything"), call("top_complaints", wrong=1),
+                                 call("compare_periods", app_id=1, reference_date="2026-11-01")])
+def test_bad_tool_calls_become_tool_errors(client, bad):
+    chat = script(bad, say("확인하지 못했습니다."))
+    ask("불만은?", client, chat)
+    assert "error" in json.loads(chat.sent[1][0][-1]["content"])
+
+
+def test_ask_stops_offering_tools_at_the_limit(client):
+    chat = script(*[call("search_games", query="x")] * MAX_STEPS, say("끝"))
+    assert ask("불만은?", client, chat)["answer"] == "끝"
+    assert chat.sent[-1][1] is None
+
+
+def test_missing_key_is_a_clear_error(monkeypatch):
+    monkeypatch.delenv("UPSTAGE_API_KEY", raising=False)
+    with pytest.raises(solar.SolarError, match="UPSTAGE_API_KEY"):
+        solar.chat([])
+    response = TestClient(server.app).post("/api/ask", json={"question": "불만은?"})
+    assert response.status_code == 502 and "UPSTAGE_API_KEY" in response.json()["detail"]

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steam Review Insight Agent</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1b2838; color: #e8eef4; font: 16px/1.65 Pretendard, "Malgun Gothic", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 24px 48px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .sub { margin: 0 0 24px; color: #a9bccd; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid #4a6178; border-radius: 8px; background: #16202d; color: inherit; font: inherit; }
+  button { padding: 10px 18px; border: 1px solid #1a9fff; border-radius: 8px; background: #1a9fff; color: #08131d; font: inherit; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 28px; }
+  #examples button { padding: 6px 12px; background: transparent; color: #9fd4ff; font-size: 14px; font-weight: 400; }
+  article { margin-bottom: 24px; padding: 20px 22px; border-radius: 12px; background: #22344a; }
+  .question { margin: 0 0 12px; color: #9fd4ff; font-weight: 700; }
+  .answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid #3b5168; font-size: 14px; }
+  dt { color: #a9bccd; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .ok { color: #8fe3a8; font-weight: 700; }
+  .bad { color: #ffb86b; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Steam Review Insight Agent</h1>
+  <p class="sub">Solar가 우리 분석 API를 호출해 답하고, 답변의 숫자를 도구 결과와 대조합니다.</p>
+  <form id="form">
+    <input id="question" aria-label="질문" maxlength="500" required placeholder="게임 리뷰에 대해 물어보세요">
+    <button id="send">질문하기</button>
+  </form>
+  <div id="examples"></div>
+  <div id="log" aria-live="polite"></div>
+</main>
+<script>
+const EXAMPLES = [
+  "Cyberpunk 2077에서 먼저 살펴볼 불만이 뭐야?",
+  "Cyberpunk 2077의 버그 불만을 실제 리뷰로 보여줘",
+  "Stardew Valley와 ELDEN RING은 먼저 볼 불만이 어떻게 달라?",
+];
+const form = document.getElementById("form"), input = document.getElementById("question");
+const send = document.getElementById("send"), log = document.getElementById("log");
+
+function add(parent, tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  parent.append(node);
+  return node;
+}
+
+for (const text of EXAMPLES) {
+  const button = add(document.getElementById("examples"), "button", text);
+  button.type = "button";
+  button.onclick = () => { input.value = text; input.focus(); };
+}
+
+form.onsubmit = async event => {
+  event.preventDefault();
+  const card = document.createElement("article");
+  add(card, "p", input.value, "question");
+  const answer = add(card, "p", "리뷰를 분석하고 있어요. 처음 보는 게임은 1분쯤 걸릴 수 있어요.", "answer");
+  log.prepend(card);
+  send.disabled = true;
+  try {
+    const response = await fetch("/api/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: input.value }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "질문을 확인해 주세요.");
+    answer.textContent = data.answer;
+    const facts = document.createElement("dl"), check = data.verification;
+    add(facts, "dt", "모델");
+    add(facts, "dd", data.model);
+    add(facts, "dt", "사용한 도구");
+    add(facts, "dd", data.tools.map(t => `${t.name}(${Object.values(t.arguments).join(", ")})`).join("  /  ") || "없음");
+    add(facts, "dt", "숫자 검증");
+    const total = check.checked.length, matched = total - check.unsupported.length;
+    add(facts, "dd", total === 0 ? "답변에 숫자 없음"
+      : check.passed ? `통과: 숫자 ${total}개가 모두 도구 결과에 있음`
+      : `주의: ${total}개 중 ${matched}개만 확인됨. 확인 안 된 숫자 ${check.unsupported.join(", ")}`,
+      check.passed ? "ok" : "bad");
+    if (total) { add(facts, "dt", "확인한 숫자"); add(facts, "dd", check.checked.join(", ")); }
+    if (check.retried) { add(facts, "dt", "다시 답함"); add(facts, "dd", `첫 답변에서 확인 안 된 숫자 ${check.first_unsupported.join(", ")}`); }
+    card.append(facts);
+  } catch (error) {
+    answer.textContent = `답변을 받지 못했어요. ${error.message}`;
+  } finally {
+    send.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
