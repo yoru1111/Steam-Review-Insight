@@ -159,3 +159,73 @@ def test_missing_key_is_a_clear_error(monkeypatch):
         solar.chat([])
     response = TestClient(server.app).post("/api/ask", json={"question": "불만은?"})
     assert response.status_code == 502 and "UPSTAGE_API_KEY" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("answer, passed", [
+    ("버그 30건(3%), 성능 7건(0.7%)", True),
+    ("버그 3건", False),
+    ("버그 7건", False),
+    ("버그 30건, 성능 30건", False),
+    ("버그 비추천 비율 40%", True),
+    ("버그 언급 비율 40%", False),
+    ("버그 77건", False),
+    ("버그 20건", False),
+    ("추천 비율 90%", True),
+    ("버그 1위, 성능 2위", True),
+    ("버그 2위", False),
+])
+def test_metric_and_issue_scope(answer, passed):
+    data = {"analyzed_reviews": 1000, "recommended_pct": 90,
+            "ranked": [
+                {"issue_type": "Bugs / Crashes", "review_count": 30, "share_of_reviews_pct": 3,
+                 "not_recommended_pct": 40, "rank": 1},
+                {"issue_type": "Performance / Optimization", "review_count": 7,
+                 "share_of_reviews_pct": 0.7, "rank": 2}],
+            "warnings": ["20건 제외"]}
+    assert verify(answer, "버그가 77건인가요?", [data])["passed"] is passed
+
+
+@pytest.mark.parametrize("answer, passed", [
+    ("버그 +3.2%p 증가", False),
+    ("버그 -3.2%p 증가", False),
+    ("버그 -3.2%p 상승", False),
+    ("버그 3.2%p 감소", True),
+    ("버그 3.2퍼센트포인트 하락", True),
+    ("버그 -3.2%p 줄었습니다. 성능 +3.2%p 늘었습니다.", True),
+    ("버그 +3.2%p 감소", False),
+    ("버그 이전 3.2%, 이후 0%", True),
+    ("버그 이후 3.2%", False),
+    ("성능 +3.2%p 하락", False),
+])
+def test_direction_and_period_scope(answer, passed):
+    changes = [{"issue_type": "Bugs / Crashes", "before_pct": 3.2, "after_pct": 0, "change_pct_point": -3.2},
+               {"issue_type": "Performance / Optimization", "change_pct_point": 3.2}]
+    assert verify(answer, "", [{"largest_changes": changes}])["passed"] is passed
+
+
+def test_question_alone_never_verifies_a_claim():
+    assert not verify("77건입니다.", "77건인가요?", [])["passed"]
+
+
+def test_question_value_triggers_retry_against_actual_count(client):
+    chat = script(call("top_complaints", app_id=1091500), say("버그 10건"), say("버그 77건"))
+    result = ask("버그가 10건인가요?", client, chat)
+    assert result["verification"]["first_unsupported"] == ["10"]
+    assert result["verification"]["passed"]
+
+
+@pytest.mark.parametrize("answer, passed", [
+    ("상승폭은 -3.2%p", False),
+    ("하락폭은 3.2%p", True),
+    ("불만이 3.2%p 상승했습니다.", False),
+    ("불만이 3.2%p 줄었습니다.", True),
+    ("불만이 3.2%p 증가했습니다.", False),
+])
+def test_direction_words_around_the_change(answer, passed):
+    result = {"before_pct": 3.2, "after_pct": 0, "change_pct_point": -3.2}
+    assert verify(answer, "", [result])["passed"] is passed
+
+
+def test_no_numbers_from_reviews_or_errors():
+    rows = [{"reviews": [{"review_no": 1, "text": "77 crashes"}]}, {"error": "HTTP 503"}]
+    assert verify("버그 77건, 성능 503건", "", rows)["unsupported"] == ["77", "503"]

@@ -13,6 +13,8 @@ SYSTEM_PROMPT = """너는 Steam 리뷰 분석 결과를 게임 개발자에게 �
 - 반드시 도구로 확인한 내용만 말한다. 숫자는 도구 결과의 값을 그대로 쓰고 직접 계산하거나 추측하지 않는다.
 - 게임 이름을 받으면 search_games로 App ID를 먼저 확인한다.
 - 불만 순위를 말할 때는 리뷰 건수와 비율을 함께 말하고 실제 리뷰가 필요하면 issue_reviews를 쓴다.
+- 각 불만을 한 줄에 하나씩 쓰고 유형명 뒤에 건수(건), 언급 비율(%), 비추천 비율(%)을 단위와 함께 쓴다.
+- 기간 비교는 유형별로 이전 비율, 이후 비율, 변화량(%p)과 방향을 명시한다.
 - 순위는 상위 3개까지만 말한다. 건수가 적은 항목이 더 위에 있으면 비추천 비율이 높다는 식으로 이유를 한 문장으로 설명한다.
 - 리뷰를 보여줄 때는 review_no 하나를 한 항목으로 빠짐없이 쓰고, 항목마다 한국어로 한 문장 요약하고 근거가 되는 영어 원문을 한 문장만 그대로 인용한다.
 - insufficient_evidence에 있는 항목은 순위에 넣지 말고 근거가 부족하다고 말한다.
@@ -59,7 +61,7 @@ def ask(question: str, client: AnalysisClient | None = None, chat=solar.chat) ->
             break
         retried, first_unsupported = True, check["unsupported"]
         messages.append({"role": "user", "content":
-                         f"다음 숫자는 도구 결과에 없다: {', '.join(first_unsupported)}. "
-                         "도구 결과에 있는 숫자만 써서 다시 답해라."})
+                         f"다음 수치의 근거 또는 변화 방향을 확인할 수 없다: {', '.join(first_unsupported)}. "
+                         "도구 결과에서 불만 유형, 지표와 단위, 증감 방향을 대조한 뒤 다시 답해라."})
     return {"answer": answer, "model": solar.model_name(), "tools": trace,
             "verification": {**check, "retried": retried, "first_unsupported": first_unsupported}}
