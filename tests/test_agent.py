@@ -243,3 +243,34 @@ def test_direction_words_around_the_change(answer, passed):
 def test_no_numbers_from_reviews_or_errors():
     rows = [{"reviews": [{"review_no": 1, "text": "77 crashes"}]}, {"error": "HTTP 503"}]
     assert verify("버그 77건, 성능 503건", "", rows)["unsupported"] == ["77", "503"]
+
+
+@pytest.mark.parametrize("answer, passed", [
+    ("전체 리뷰 28건", False),
+    ("분석한 리뷰 수는 28건입니다.", False),
+    ("분석한 리뷰 수는 995건입니다.", True),
+    ("전체 리뷰 건수: 28건", False),
+    ("전체 리뷰 건수: 995건", True),
+    ("Gameplay 28건, 총 리뷰 수는 995건입니다.", True),
+    ("Gameplay 28건, 총 리뷰 수는 28건입니다.", False),
+    ("전체 리뷰 수: 28", False),
+    ("전체 리뷰 수: 995", True),
+    ("전체 비추천 비율 53.57%", False),
+    ("전체 비추천 비율 5.02%", True),
+    ("Gameplay 28건, 전체 리뷰 995건", True),
+    ("Gameplay 총 28건", True),
+    ("1위 버그 74건", False),
+    ("1위 Gameplay, 2위 버그", True),
+    ("1위 Gameplay, 2위 Gameplay", False),
+])
+def test_verify_overall_metrics_and_leading_ranks(answer, passed):
+    result = {"analyzed_reviews": 995, "overall_not_recommended_pct": 5.02, "ranked": [
+        {"issue_type": "Gameplay", "rank": 1, "review_count": 28, "not_recommended_pct": 53.57},
+        {"issue_type": "Bugs / Crashes", "rank": 2, "review_count": 74}]}
+    assert verify(answer, "", [result])["passed"] is passed
+
+
+def test_explicit_review_totals_respect_period():
+    result = {"analyzed_reviews": 995, "before": {"review_count": 70}, "after": {"review_count": 80}}
+    assert verify("이전 전체 리뷰 수는 70건, 이후 전체 리뷰 수는 80건", "", [result])["passed"]
+    assert verify("이전 전체 리뷰 수는 995건", "", [result])["unsupported"] == ["995"]

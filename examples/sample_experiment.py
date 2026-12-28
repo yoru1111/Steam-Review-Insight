@@ -74,10 +74,13 @@ def find_copies(df):
     sets = shingle_sets(long["review_clean"])
     all_pairs = len(sets) * (len(sets) - 1) // 2
     start = time.perf_counter()
-    truth = exact_pairs(sets)
+    truth = exact_pairs(sets) if all_pairs else set()
     report = {"identical_text": len(df) - len(unique), "compared_reviews": len(sets), "all_pairs": all_pairs,
               "similar_pairs": len(truth), "full_comparison_seconds": round(time.perf_counter() - start, 1), "lsh": []}
     start = time.perf_counter()
+    if not all_pairs:
+        report.update(near_copies_removed=0, remaining_reviews=len(unique))
+        return report, unique
     signatures = minhash(sets)
     hashing = time.perf_counter() - start
     for bands, rows in BANDS:
@@ -102,27 +105,44 @@ def rankings(df):
             for name, field in METHODS.items()}
 
 
+def mean_or_none(values):
+    return round(float(np.mean(values)), 3) if values else None
+
+
 def agreement(samples, full):
     """Average agreement between each sample's ranking and the ranking of all reviews."""
     results = [rankings(sample) for sample in samples]
-    return {name: {"top3_overlap": round(float(np.mean([len(set(r[name][:3]) & set(full[name][:3])) / 3
-                                                        for r in results])), 3),
-                   "same_top3": round(float(np.mean([set(r[name][:3]) == set(full[name][:3]) for r in results])), 3),
-                   "same_first": round(float(np.mean([r[name][:1] == full[name][:1] for r in results])), 3)}
-            for name in METHODS}
+    scores = {}
+    for name, ranking in full.items():
+        top = set(ranking[:3])
+        sampled = [set(result[name][:3]) for result in results]
+
+        scores[name] = {
+            "top3_overlap": mean_or_none([len(items & top) / 3 for items in sampled]) if len(top) == 3 else None,
+            "same_top3": mean_or_none([items == top for items in sampled]) if len(top) == 3 else None,
+            "same_first": mean_or_none([row[name][:1] == ranking[:1] for row in results]) if ranking else None,
+        }
+    return scores
 
 
 def stability(df, sizes=(500, 1000, 2000), draws=40, block=1000):
+    if block <= 0 or draws <= 0 or any(size <= 0 for size in sizes):
+        raise ValueError("Sample sizes, draws and block size must be positive")
     full = rankings(df)
     newest = df.sort_values(["created_at_utc", "review_id"], ascending=False)
     blocks = [newest.iloc[i:i + block] for i in range(0, len(newest) - block + 1, block)]
     return {"full_ranking": {name: order[:5] for name, order in full.items()},
-            "random_samples": {str(size): agreement([df.sample(size, random_state=seed) for seed in range(draws)], full)
-                               for size in sizes},
+            "skipped_sizes": [size for size in sizes if size > len(df)],
+            "random_samples": {
+                str(size): agreement((df.sample(size, random_state=seed) for seed in range(draws)), full)
+                for size in sizes if size <= len(df)
+            },
             "consecutive_blocks": {"size": block, "blocks": len(blocks), **agreement(blocks, full)}}
 
 
 def run(df):
+    if df.empty:
+        raise ValueError("At least one review is required")
     df = add_issue_types(analyze_sentiment(df.reset_index(drop=True)))
     copies, remaining = find_copies(df)
     counts = {item["issue_type"]: item["review_count"] for item in calculate_priorities(df)}
@@ -138,4 +158,6 @@ if __name__ == "__main__":
     reviews = pd.read_csv(parser.parse_args().reviews, encoding="utf-8-sig", keep_default_na=False,
                           usecols=["review_id", "review_text", "review_clean", "voted_up", "created_at_utc"],
                           dtype={"review_id": str, "voted_up": bool})
-    print(json.dumps(run(reviews), indent=2, ensure_ascii=False))
+    if reviews.empty:
+        parser.error("The input CSV has no reviews")
+    print(json.dumps(run(reviews), indent=2, ensure_ascii=False, allow_nan=False))

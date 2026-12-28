@@ -75,3 +75,5 @@ python -m examples.sample_experiment data/processed/games/1091500/<버전>/steam
 ```
 
 `<버전>`은 수집이 끝났을 때 생기는 폴더 이름입니다. ELDEN RING은 1245620, Starfield는 1716740으로 바꿔 실행합니다.
+
+입력 리뷰 수보다 큰 무작위 표본 크기는 `skipped_sizes`에 기록합니다. 1,000건짜리 묶음이 없거나 전체 순위에 필요한 불만 유형이 부족하면 해당 일치도는 `null`로 표시합니다.

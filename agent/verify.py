@@ -33,10 +33,16 @@ ISSUE_PATTERNS = {
 COUNT = {"review_count", "count", "reviews"}
 SHARE = {"share_of_reviews_pct", "pct"}
 CHANGE = {"change_pct_point"}
-FIELDS = COUNT | SHARE | CHANGE | {
-    "analyzed_reviews", "before_count", "after_count", "before_pct", "after_pct",
-    "not_recommended_pct", "recommended_pct", "rank", "rank_before_smoothing",
-    "priority_score", "review_no", "window_days", "app_id",
+TOTAL = {"analyzed_reviews", "reviews"}
+TOTAL_COUNT = re.compile(
+    r"(?:전체|총|분석한)\s*(?:리뷰|표본)(?:\s*(?:건수|개수|수))?"
+    r"(?:는|은|가|이)?\s*[:：]?\s*$"
+)
+GLOBAL_FIELDS = TOTAL | {"window_days", "recommended_pct", "overall_not_recommended_pct", "app_id"}
+FIELDS = COUNT | SHARE | CHANGE | GLOBAL_FIELDS | {
+    "before_count", "after_count", "before_pct", "after_pct",
+    "not_recommended_pct", "rank", "rank_before_smoothing",
+    "priority_score", "review_no",
 }
 
 
@@ -92,25 +98,29 @@ def _fields(unit, prefix, issue):
         return {"review_no"}
     if unit == "점":
         return {"priority_score"}
+    percent = unit in ("%", "퍼센트")
+    periods = re.findall(r"이전|이후|전기|후기|기준일 전|기준일 후", prefix)
+    side = ("before" if periods[-1] in ("이전", "전기", "기준일 전") else "after") if periods else None
+    if unit in ("", "건", "개") and TOTAL_COUNT.search(prefix):
+        return {side + "_count"} if side else TOTAL
     if not unit:
         if re.search(r"app\s*id", prefix, re.I):
             return {"app_id"}
         if "점수" in prefix:
             return {"priority_score"}
         return COUNT | {"analyzed_reviews"}
-    percent = unit in ("%", "퍼센트")
-    periods = re.findall(r"이전|이후|전기|후기|기준일 전|기준일 후", prefix)
-    if periods:
-        side = "before" if periods[-1] in ("이전", "전기", "기준일 전") else "after"
+    if side:
         return {side + ("_pct" if percent else "_count")}
     if percent:
         if "비추천" in prefix:
+            if "전체" in prefix or issue is None:
+                return {"overall_not_recommended_pct"}
             return {"not_recommended_pct"}
         if "추천" in prefix:
             return {"recommended_pct"}
         return SHARE
-    if issue is None and re.search(r"전체|총|분석한 리뷰", prefix):
-        return {"analyzed_reviews", "reviews", "review_count"}
+    if issue is None and re.search(r"(?:전체|총)\s*$", prefix):
+        return TOTAL
     return COUNT if issue else COUNT | {"analyzed_reviews"}
 
 
@@ -153,12 +163,18 @@ def verify(answer: str, question: str, tool_results: list[dict]) -> dict:
             unit = "".join(unit_match[1].lower().split()) if unit_match else ""
             previous_end = match.end() + (unit_match.end() if unit_match else 0)
             fields = _fields(unit, prefix, issue)
-            if fields <= {"analyzed_reviews", "reviews", "window_days", "recommended_pct", "app_id"}:
+            if fields <= GLOBAL_FIELDS:
                 issue = None
             elif issue and not any(label for label, _, _ in facts):
                 issue = None
-            elif unit in ("위", "순위") and sentence[previous_end:].startswith("보다"):
-                issue = None  # "2위보다 적지만" names another issue's rank
+            elif unit in ("위", "순위"):
+                following = sentence[previous_end:]
+                if following.startswith("보다"):
+                    issue = None
+                elif not _last_issue(re.split(r"[,，]", prefix)[-1]):
+                    # In "1위 버그, 2위 성능", each rank precedes its own label.
+                    phrase = re.split(r"[,，:：0-9]", following.lstrip(" :：-"), maxsplit=1)[0]
+                    issue = _last_issue(phrase) or issue
             direction = AFTER_CHANGE.match(sentence[previous_end:]) or BEFORE_CHANGE.search(prefix)
             if number not in checked:
                 checked.append(number)

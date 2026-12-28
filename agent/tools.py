@@ -30,6 +30,7 @@ def top_complaints(client: AnalysisClient, app_id: int) -> dict:
         "sample": "가장 최근 영어 리뷰",
         "analyzed_reviews": result["summary"]["review_count"],
         "recommended_pct": _pct(result["summary"]["positive_ratio"]),
+        "overall_not_recommended_pct": _pct(result["summary"].get("negative_ratio")),
         "ranked": [
             {"rank": item["priority_rank"], "priority_score": round(item["priority_score"], 4),
              "rank_before_smoothing": item["legacy_rank"], **brief(item)}
